@@ -80,8 +80,18 @@ with sync_playwright() as pw:
     it = ev(p, "db.books[0].rounds[0].items.s6"); assert it["m"] == "o" and it["t"] >= 1000 and it["at"]
     p.click('[data-act="resetQ"]'); assert ev(p, "db.books[0].rounds[0].items.s6.t") == 0
     # 小問に分ける → (1) に移る
-    p.once("dialog", lambda d: d.accept("3")); p.click('#dSplit')
+    p.click('#dSplit'); p.click('#form [data-act="splitTo"][data-k="3"]')
     assert ev(p, "openQ") == "s6-1" and ev(p, "db.books[0].rounds[0].items['s6-1'].m") == "o"
+    assert not ev(p, "$('#form').classList.contains('show')"), "選んだらシートが閉じる"
+    # 小問の合計が上に出る（(1) に 1:30 を足すと合計も変わる）
+    assert not ev(p, "$('#dSum').hidden") and "(1)〜(3)" in ev(p, "$('#dSum').textContent")
+    p.evaluate("db.books[0].rounds[0].items['s6-2'] = {t:90000, m:null}; renderAll()")
+    assert ev(p, "$('#dSum b').textContent") == ev(p, "fmt(90000 + db.books[0].rounds[0].items['s6-1'].t + 0)")
+    shot(p, "split")
+    # 分けない に戻す・また 3 つに
+    p.once("dialog", lambda d: d.accept()); p.click('#dSplit'); p.click('#form [data-act="splitTo"][data-k="1"]')
+    assert ev(p, "openQ") == "s6" and ev(p, "$('#dSum').hidden")
+    p.click('#dSplit'); shot(p, "splitsheet"); p.click('#form [data-act="splitTo"][data-k="3"]'); assert ev(p, "openQ") == "s6-1"
     p.click('[data-act="closeDetail"]'); shot(p, "book")
     p.click('[data-act="openAna"]'); shot(p, "ana"); p.click('[data-act="closeAna"]'); p.click('[data-act="closeBook"]')
 

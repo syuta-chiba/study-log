@@ -238,6 +238,10 @@ function renderDetail(){
   const b = B(bookId), ri = b.cur, it = b.rounds[ri].items[openQ] || {}, on = isRunQ(b, ri, openQ);
   $('#dSub').innerHTML = dot(b.subjectId) + esc(b.name) + ' ・ ' + esc(b.rounds[ri].name);
   $('#dTitle').textContent = lab(openQ);
+  // 小問に分けた問題は、(1)(2)… を足した時間を上に出す（計測中は tick() が書き換える）
+  const base = baseOf(openQ), subsAll = unitIds(b).filter(q => baseOf(q) === base), ds = $('#dSum');
+  if(subsAll.length > 1){ ds.innerHTML = `(1)〜(${subsAll.length}) の合計 <b data-live="qsum" data-base="${esc(base)}">${fmt(subsAll.reduce((a, q) => a + elapsedQ(b, ri, q), 0))}</b>`; ds.hidden = false; }
+  else { ds.innerHTML = ''; ds.hidden = true; }
   $('#dWhen').innerHTML = (it.s ? '開始 ' + dt(it.s) : 'まだ始めていません') + (it.at && it.m ? '<br>' + MARK[it.m] + 'を付けた日時 ' + dt(it.at) : '');
   const k = (b.parts || {})[baseOf(openQ)] || 1;
   $('#dSplit').textContent = k > 1 ? `小問の数を変える（今 ${k} 個）` : '(1)(2)… の小問に分ける';
@@ -466,9 +470,16 @@ const ACT = {
     const it = item(b, b.cur, openQ), diff = sec*1000 - it.t;
     if(diff) db.log.push({d:it.s || Date.now(), ms:diff, sub:b.subjectId, book:b.id, q:openQ, fix:1});   // 勉強時間の記録も直す
     it.t = sec*1000; if(!it.s && sec) it.s = Date.now(); save(); renderAll(); },
-  split(){ const b = B(bookId), base = baseOf(openQ); b.parts = b.parts || {};
-    const cur = b.parts[base] || 1, v = prompt(`${base} の小問の数（1 にすると分けない）`, cur > 1 ? cur : 2); if(v === null) return;
-    const k = parseInt(v, 10); if(!(k >= 1 && k <= 20)) return toast('1〜20 の数で入れてください'); if(k === cur) return;
+  // 小問の数はボタンで選ぶ（下から出るシート）
+  split(){ const b = B(bookId), base = baseOf(openQ), cur = (b.parts || {})[base] || 1;
+    const btn = (k, t) => `<button class="btn${k === cur ? ' primary' : ''}" data-act="splitTo" data-k="${k}"${k === 1 ? ' style="grid-column:1 / -1"' : ''}>${t}</button>`;
+    let g = ''; for(let k = 2; k <= 10; k++) g += btn(k, `(1)〜(${k})`);
+    openSheet(`<h3>${esc(lab(base))} を小問に分ける</h3>
+      <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin:12px 0">${btn(1, '分けない')}${g}</div>
+      <button class="btn wide" data-sheet="close">やめる</button>`); },
+  splitTo(d){ if(sheetClose) sheetClose();
+    const b = B(bookId), base = baseOf(openQ); b.parts = b.parts || {};
+    const cur = b.parts[base] || 1, k = Number(d.k); if(!(k >= 1 && k <= 20) || k === cur) return;
     const gone = []; for(let i = k + 1; i <= cur; i++) gone.push(base + '-' + i);
     const lost = b.rounds.some(r => gone.some(id => r.items[id] && (r.items[id].m || r.items[id].t))) || (db.running && db.running.book === b.id && gone.includes(db.running.q));
     if(lost && !confirm(`${gone.map(lab).join('、')} の記録が消えます。よろしいですか？`)) return;
