@@ -2,12 +2,12 @@
 
 iPhone のホーム画面に追加して使う、受験勉強の管理アプリ（PWA）です。
 
-- 公開 URL: https://syuta-chiba.github.io/s48-check/
+- 公開 URL: https://syuta-chiba.github.io/study-log/
 - 記録の保存先: 非公開リポジトリ [`syuta-chiba/study-data`](https://github.com/syuta-chiba/study-data)
   - `README.md`: 読める記録のまとめ（アプリが自動で書き換える）
   - `data.json`: 記録の本体
 
-もとは「s1〜s48 の問題ごとに時間と ○×△ を付ける」アプリでした。URL（リポジトリ名 `s48-check`）はその名残です。
+もとは「s1〜s48 の問題ごとに時間と ○×△ を付ける」アプリでした（旧リポジトリ名 `s48-check`、2026-12-08 に `study-log` へ変更）。
 **URL を変えると、iPhone の中の記録が引き継がれなくなる**ので、URL は変えないでください。
 
 ## できること
