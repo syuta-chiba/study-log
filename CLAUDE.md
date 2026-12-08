@@ -66,3 +66,10 @@
 - `python tests/e2e.py` を実行します。リポジトリを配信して、Chromium で、引き継ぎ、科目・教材、計測、小問、科目タイマー、手入力、グラフ、GitHub 保存（模擬）、2 台の間で記録が行き来すること、履歴を消した端末、空の端末を確かめます。
 - **本物の GitHub やトークンでは試さないこと。** テストでは `page.route` で api.github.com を模擬します。
 - 画面を変えたら `--shots` で /tmp に画像を出し、見て確かめます（幅 390px＝iPhone）。
+
+## 現在地（2026-12-08）
+
+- リポジトリ名を `s48-check` から `study-log` に変えました。URL は https://syuta-chiba.github.io/study-log/ です。iPhone には新しい URL でホーム画面に追加し直し、GitHub から記録を読み込み直しました。
+- GitHub 保存用のトークン「勉強管理-study-log」（使えるのは `study-data` だけ、Contents は Read and write）の期限は **2027-12-08** です。切れたら作り直して、PC から QR で iPhone に渡します。
+- 小問の数は、ボタンのシート（`ACT.split` → `ACT.splitTo`）で選びます。小問に分けた問題の画面では、問題名の下に (1)〜(n) の合計時間（`#dSum`、計測中は `tick()` の `qsum` が書き換え）を出します。
+- PC では、PowerShell で `s` と打つとこのフォルダで Claude Code が起動します。
