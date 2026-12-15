@@ -26,7 +26,8 @@
   v: 2,
   exams:    [{id, name, date:'YYYY-MM-DD'}],
   subjects: [{id, name, slot}],            // slot 0〜7 = 色（--c0〜--c7）、8 = 灰色
-  books:    [{id, subjectId, name, count, prefix, parts:{s4:2}, target:'YYYY-MM-DD'|'', cur, rounds:[{name, items:{}}]}],
+  books:    [{id, subjectId, name, start?, count, prefix, parts:{s4:2}, secs?:[{id, name, from, to}], target:'YYYY-MM-DD'|'', cur, rounds:[{name, items:{}}]}],
+            // 問題の番号は start〜start+count-1（start がなければ 1 から。firstNo/lastNo）。secs = 章などの区切り（番号の範囲、重ならない）
   running:  null | {type:'q', book, round, q, start} | {type:'free', sub, start},   // 同時に動くのは 1 つ
   log:      [{d:開始ms, ms, sub, book?, q?, manual?, fix?}],                      // 勉強時間の記録
   goalMin, updatedAt, backupAt
@@ -73,3 +74,6 @@
 - GitHub 保存用のトークン「勉強管理-study-log」（使えるのは `study-data` だけ、Contents は Read and write）の期限は **2027-12-08** です。切れたら作り直して、PC から QR で iPhone に渡します。
 - 小問の数は、ボタンのシート（`ACT.split` → `ACT.splitTo`）で選びます。小問に分けた問題の画面では、問題名の下に (1)〜(n) の合計時間（`#dSum`、計測中は `tick()` の `qsum` が書き換え）を出します。
 - PC では、PowerShell で `s` と打つとこのフォルダで Claude Code が起動します。
+- 計測中の問題は、ホームのカード（と下のバー）をタップすると開けます（`ACT.openRun`）。開き直したあとホームに戻ってしまうため。
+- 計測中に別の問題（小問も含む）を開くと、計測中の問題は止まります（`goQ()`）。一覧に戻るだけ、計測中の問題を開き直すだけなら止めません。
+- 教材の問題は「最初の番号〜最後の番号」で決めます（例: 例題124〜例題266）。章などの区切り（`secs`）は、教材の一覧のいちばん下の「＋ 区切り」で作り、見出しをタップすると直せます。

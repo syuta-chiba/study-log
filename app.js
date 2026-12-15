@@ -55,9 +55,12 @@ const S = id => db.subjects.find(s => s.id === id);
 const subName = id => (S(id) || {name:'（削除した科目）'}).name;
 const subColor = id => { const s = S(id); return `var(--c${s && s.slot < 8 ? s.slot : 8})`; };
 const dot = id => `<span class="dot" style="background:${subColor(id)}"></span>`;
+// 問題の番号は start〜start+count-1（start がない教材は 1 から）
+const firstNo = b => b.start || 1, lastNo = b => firstNo(b) + b.count - 1;
+const noOf = (b, base) => Number(base.slice(b.prefix.length));
 function unitIds(b){
   const out = [], P = b.parts || {};
-  for(let i = 1; i <= b.count; i++){ const base = b.prefix + i, k = P[base] || 1;
+  for(let i = firstNo(b); i <= lastNo(b); i++){ const base = b.prefix + i, k = P[base] || 1;
     if(k === 1) out.push(base); else for(let j = 1; j <= k; j++) out.push(base + '-' + j); }
   return out;
 }
@@ -131,7 +134,7 @@ function renderHome(){
   const t = today(), m = studyByDay();
   let h = '<h1 class="ttl">勉強管理</h1>';
   if(db.running){
-    h += `<div class="runcard"><div style="min-width:0"><div class="hint">${dot(runSub())}${esc(runLabel())}</div><div class="big" data-live="run"></div></div>
+    h += `<div class="runcard" data-act="openRun"><div style="min-width:0"><div class="hint">${dot(runSub())}${esc(runLabel())}</div><div class="big" data-live="run"></div>${db.running.type === 'q' ? '<div class="hint go">タップで問題を開く ›</div>' : ''}</div>
       <button class="circle start on" data-act="stopRun">ストップ</button></div>`;
   }
   // 試験までの日数
@@ -218,9 +221,19 @@ function renderBook(){
   const groups = []; ids.forEach(q => { const g = groups[groups.length - 1];
     if(g && g.base === baseOf(q)) g.subs.push(q); else groups.push({base:baseOf(q), subs:[q]}); });
   const mk = q => (R.items[q] || {}).m || null;
+  // 区切り（章など）: 区切りが変わるところに見出しを出す
+  const secs = (b.secs || []).slice().sort((x, y) => x.from - y.from);
+  const secOf = base => { const n = noOf(b, base); return secs.find(x => n >= x.from && n <= x.to) || null; };
+  const secHead = x => { const sq = ids.filter(q => secOf(baseOf(q)) === x), d = sq.filter(mk).length, o = sq.filter(q => mk(q) === 'o').length;
+    const t = sq.reduce((a, q) => a + elapsedQ(b, ri, q), 0);
+    return `<div class="sec" data-act="editSec" data-id="${x.id}"><div class="n">${esc(x.name)} <span>${esc(b.prefix)}${x.from}〜${x.to}</span></div>
+      <div class="s">${d}/${sq.length}問${d ? ' ・ 正答率 ' + Math.round(o/d*100) + '%' : ''}${t ? ' ・ ' + fmt(t) : ''}</div></div>`; };
+  let lastSec;
   $('#bList').innerHTML = '<div class="grid">' + groups.filter(g => { if(!filter) return true;
       return g.subs.some(q => filter === 'none' ? !mk(q) : mk(q) === filter); })
     .map(g => {
+      const x = secOf(g.base); let head = '';
+      if(x !== lastSec){ head = x ? secHead(x) : (lastSec ? '<div class="sec none"></div>' : ''); lastSec = x; }
       const ms = g.subs.map(mk), multi = g.subs.length > 1;
       const runQ = g.subs.find(q => isRunQ(b, ri, q)), t = g.subs.reduce((a, q) => a + elapsedQ(b, ri, q), 0);
       const cls = ms.every(Boolean) ? (ms.includes('x') ? 'x' : ms.includes('t') ? 't' : 'o') : '';   // 全部付いたら色を付ける
@@ -228,15 +241,18 @@ function renderBook(){
         ? `<span class="st multi">${ms.map(m => m ? `<span class="${m}">${MARK[m]}</span>` : '<span class="n">・</span>').join('')}</span>`
         : `<span class="st${ms[0] ? '' : ' none'}">${ms[0] ? MARK[ms[0]] : (runQ ? '計測中' : 'まだ')}</span>`;
       const open = runQ || g.subs.find(q => !mk(q)) || g.subs[0];   // 計測中か、まだの小問から開く
-      return `<div class="tile${cls ? ' ' + cls : ''}${runQ ? ' running' : ''}" data-act="openQ" data-q="${open}">
+      return head + `<div class="tile${cls ? ' ' + cls : ''}${runQ ? ' running' : ''}" data-act="openQ" data-q="${open}">
         <div class="id">${esc(g.base)}${multi ? ` <span class="p">${g.subs.length}問</span>` : ''}</div>
-        <div class="right"><span class="tm"${runQ ? ` data-live="qsum" data-base="${esc(g.base)}"` : ''}>${t || runQ ? fmt(t) : ''}</span>${st}</div></div>`; }).join('') + '</div>';
+        <div class="right"><span class="tm"${runQ ? ` data-live="qsum" data-base="${esc(g.base)}"` : ''}>${t || runQ ? fmt(t) : ''}</span>${st}</div></div>`; }).join('') + '</div>'
+    + `<button class="btn wide" data-act="addSec">＋ 区切り（章など）を作る</button>`
+    + `<div class="hint" style="margin:6px 4px">例: 「2章 微分」を ${esc(b.prefix)}${Math.min(firstNo(b) + 10, lastNo(b))}〜${esc(b.prefix)}${lastNo(b)} のようにまとめられます。見出しをタップすると直せます</div>`;
 }
 
 /* ---------- 問題の画面 ---------- */
 function renderDetail(){
   const b = B(bookId), ri = b.cur, it = b.rounds[ri].items[openQ] || {}, on = isRunQ(b, ri, openQ);
-  $('#dSub').innerHTML = dot(b.subjectId) + esc(b.name) + ' ・ ' + esc(b.rounds[ri].name);
+  const sec = (b.secs || []).find(x => { const n = noOf(b, baseOf(openQ)); return n >= x.from && n <= x.to; });
+  $('#dSub').innerHTML = dot(b.subjectId) + esc(b.name) + (sec ? ' ・ ' + esc(sec.name) : '') + ' ・ ' + esc(b.rounds[ri].name);
   $('#dTitle').textContent = lab(openQ);
   // 小問に分けた問題は、(1)(2)… を足した時間を上に出す（計測中は tick() が書き換える）
   const base = baseOf(openQ), subsAll = unitIds(b).filter(q => baseOf(q) === base), ds = $('#dSum');
@@ -442,16 +458,42 @@ const subjectOptions = () => db.subjects.map(s => ({value:s.id, label:s.name}));
 function nextSlot(){ const used = new Set(db.subjects.map(s => s.slot)); for(let i = 0; i < 8; i++) if(!used.has(i)) return i; return 8; }
 
 /* ---------- 操作 ---------- */
+// 教材の「最初の番号〜最後の番号」を確かめる。だめなら toast を出して null
+function secCheck(b, v, self){
+  if(!v.name) { toast('区切りの名前を入れてください'); return null; }
+  const a = v.from, z = v.to;
+  if(!(Number.isInteger(a) && Number.isInteger(z) && z >= a)) { toast('番号は整数で、最後 ≧ 最初 になるように入れてください'); return null; }
+  if(z < firstNo(b) || a > lastNo(b)) { toast(`この教材の問題は ${firstNo(b)}〜${lastNo(b)} 番です`); return null; }
+  const o = (b.secs || []).find(s => s !== self && a <= s.to && z >= s.from);
+  if(o) { toast(`「${o.name}」（${o.from}〜${o.to}）と重なっています`); return null; }
+  return {name:v.name, from:a, to:z};
+}
+function noRange(v){
+  const a = v.from, z = v.to;
+  if(!(Number.isInteger(a) && Number.isInteger(z) && a >= 0 && z >= a)) { toast('番号は 0 以上の整数で、最後 ≧ 最初 になるように入れてください'); return null; }
+  if(z - a + 1 > 2000){ toast('問題は 2000 問までです'); return null; }
+  return {start:a, count:z - a + 1};
+}
+// 問題を開く。問題の計測中に別の問題を開いたら、計測中の問題は止める（時間が進み続けないように）。科目タイマーは止めない
+function goQ(q){
+  const r = db.running;
+  if(r && r.type === 'q' && !isRunQ(B(bookId), B(bookId).cur, q)){ const name = lab(r.q); stopRun(); save(); toast(name + ' をストップしました'); }
+  openQ = q; renderAll();
+}
 const ACT = {
   tab(d){ tab = d.tab; window.scrollTo(0, 0); renderAll(); },
   stopRun(){ stopRun(); save(); renderAll(); },
+  // 計測中の問題の画面を開く（ホームのカード・下のバーから）
+  openRun(){ const r = db.running; if(!r || r.type !== 'q') return; const b = B(r.book); if(!b || !b.rounds[r.round]) return;
+    if(b.cur !== r.round){ b.cur = r.round; save(); }
+    tab = 'books'; bookId = b.id; openQ = r.q; filter = null; anaOpen = false; renderAll(); },
   startFree(d){ const r = db.running; if(r && r.type === 'free' && r.sub === d.sub){ stopRun(); toast('ストップしました'); } else { startFree(d.sub); toast(subName(d.sub) + ' をスタートしました'); } save(); renderAll(); },
   openBook(d){ bookId = d.id; filter = null; openQ = null; anaOpen = false; renderAll(); $('#book').scrollTo(0, 0); },
   closeBook(){ bookId = null; renderAll(); },
-  openQ(d){ openQ = d.q; renderAll(); },
+  openQ(d){ goQ(d.q); },
   closeDetail(){ openQ = null; renderAll(); },
-  prevQ(){ const ids = unitIds(B(bookId)), i = ids.indexOf(openQ); if(i > 0){ openQ = ids[i-1]; renderAll(); } },
-  nextQ(){ const ids = unitIds(B(bookId)), i = ids.indexOf(openQ); if(i < ids.length - 1){ openQ = ids[i+1]; renderAll(); } },
+  prevQ(){ const ids = unitIds(B(bookId)), i = ids.indexOf(openQ); if(i > 0) goQ(ids[i-1]); },
+  nextQ(){ const ids = unitIds(B(bookId)), i = ids.indexOf(openQ); if(i < ids.length - 1) goQ(ids[i+1]); },
   toggleQ(){ const b = B(bookId); if(isRunQ(b, b.cur, openQ)) stopRun(); else startQ(b, b.cur, openQ); save(); renderAll(); },
   mark(d){ const b = B(bookId), it = item(b, b.cur, openQ);
     it.m = it.m === d.m ? null : d.m;
@@ -514,20 +556,38 @@ const ACT = {
     const v = await form('教材を追加', [
       {key:'sub', label:'科目', type:'select', options:subjectOptions(), value:db.subjects[0].id},
       {key:'name', label:'教材の名前', placeholder:'例: 青チャート 数IA'},
-      {key:'count', label:'問題の数', type:'number', value:48},
-      {key:'prefix', label:'番号の前に付ける文字（なくてもOK）', value:'', placeholder:'例: s → s1, s2, …', hint:'(1)(2) の小問は、あとで問題ごとに分けられます'},
+      {key:'from', label:'最初の問題の番号', type:'number', value:1},
+      {key:'to', label:'最後の問題の番号', type:'number', value:48, hint:'例: 例題124〜例題266 なら、124 と 266'},
+      {key:'prefix', label:'番号の前に付ける文字（なくてもOK）', value:'', placeholder:'例: 例題 → 例題124, 例題125, …', hint:'(1)(2) の小問は、あとで問題ごとに分けられます。章などの区切りは、教材を開いた画面のいちばん下で作れます'},
       {key:'target', label:'締切（この日までに1周する）', type:'date', value:'', hint:'入れると、ホームに「今日やる問題数」が出ます。あとで決めてもOK'}]);
     if(!v) return;
     if(!v.name) return toast('教材の名前を入れてください');
-    if(!(v.count >= 1 && v.count <= 2000)) return toast('問題の数は 1〜2000 で入れてください');
-    const b = {id:uid(), subjectId:v.sub, name:v.name, count:Math.floor(v.count), prefix:v.prefix.replace(/-/g, ''), parts:{}, target:v.target, cur:0, rounds:[{name:'1回目', items:{}}]};
+    const r = noRange(v); if(!r) return;
+    const b = {id:uid(), subjectId:v.sub, name:v.name, start:r.start, count:r.count, prefix:v.prefix.replace(/-/g, ''), parts:{}, target:v.target, cur:0, rounds:[{name:'1回目', items:{}}]};
     db.books.push(b); save(); bookId = b.id; renderAll(); toast('教材を追加しました'); },
+  async addSec(){ const b = B(bookId), secs = b.secs || [];
+    const from = Math.min(Math.max(firstNo(b), ...secs.map(x => x.to + 1)), lastNo(b));
+    const v = await form('区切りを作る', [
+      {key:'name', label:'区切りの名前', placeholder:'例: 2章 微分'},
+      {key:'from', label:'最初の問題の番号', type:'number', value:from},
+      {key:'to', label:'最後の問題の番号', type:'number', value:lastNo(b)}]);
+    if(!v) return; const x = secCheck(b, v, null); if(!x) return;
+    (b.secs = secs).push({id:uid(), ...x}); save(); renderAll(); },
+  async editSec(d){ const b = B(bookId), x = (b.secs || []).find(s => s.id === d.id); if(!x) return;
+    const v = await form('区切り', [
+      {key:'name', label:'区切りの名前', value:x.name},
+      {key:'from', label:'最初の問題の番号', type:'number', value:x.from},
+      {key:'to', label:'最後の問題の番号', type:'number', value:x.to}], {del:'この区切りを消す（問題と記録は消えません）'});
+    if(!v) return;
+    if(v._del){ b.secs = b.secs.filter(s => s !== x); save(); renderAll(); return; }
+    const y = secCheck(b, v, x); if(!y) return; Object.assign(x, y); save(); renderAll(); },
   async editBook(){
     const b = B(bookId);
     const v = await form('教材の設定', [
       {key:'sub', label:'科目', type:'select', options:subjectOptions(), value:b.subjectId},
       {key:'name', label:'教材の名前', value:b.name},
-      {key:'count', label:'問題の数', type:'number', value:b.count, hint:'減らしても、記録は消えずに見えなくなるだけです'},
+      {key:'from', label:'最初の問題の番号', type:'number', value:firstNo(b)},
+      {key:'to', label:'最後の問題の番号', type:'number', value:lastNo(b), hint:'範囲をせまくしても、記録は消えずに見えなくなるだけです'},
       {key:'prefix', label:'番号の前に付ける文字', value:b.prefix, hint:'変えると、今までの記録とつながらなくなるので注意'},
       {key:'target', label:'締切（この日までに今の回を1周する）', type:'date', value:b.target || ''}], {del:'この教材を削除'});
     if(!v) return;
@@ -535,9 +595,9 @@ const ACT = {
       if(db.running && db.running.book === b.id) stopRun();
       db.books = db.books.filter(x => x !== b); bookId = null; save(); renderAll(); return; }
     if(!v.name) return toast('教材の名前を入れてください');
-    if(!(v.count >= 1 && v.count <= 2000)) return toast('問題の数は 1〜2000 で入れてください');
+    const r = noRange(v); if(!r) return;
     if(v.sub !== b.subjectId) db.log.forEach(l => { if(l.book === b.id) l.sub = v.sub; });
-    Object.assign(b, {subjectId:v.sub, name:v.name, count:Math.floor(v.count), prefix:v.prefix.replace(/-/g, ''), target:v.target});
+    Object.assign(b, {subjectId:v.sub, name:v.name, start:r.start, count:r.count, prefix:v.prefix.replace(/-/g, ''), target:v.target});
     if(db.running && db.running.book === b.id && !unitIds(b).includes(db.running.q)) stopRun();
     if(openQ && !unitIds(b).includes(openQ)) openQ = null;
     save(); renderAll(); },

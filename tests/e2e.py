@@ -92,8 +92,46 @@ with sync_playwright() as pw:
     p.once("dialog", lambda d: d.accept()); p.click('#dSplit'); p.click('#form [data-act="splitTo"][data-k="1"]')
     assert ev(p, "openQ") == "s6" and ev(p, "$('#dSum').hidden")
     p.click('#dSplit'); shot(p, "splitsheet"); p.click('#form [data-act="splitTo"][data-k="3"]'); assert ev(p, "openQ") == "s6-1"
+    # 計測中に別の問題に移ったら、前の問題は止まる（二重に進まない）
+    p.click('#startQ'); p.wait_for_timeout(1100); assert ev(p, "db.running.q") == "s6-1"
+    p.click('.part[data-q="s6-2"]'); assert ev(p, "db.running") is None, "小問を切り替えたら止まる"
+    assert ev(p, "db.books[0].rounds[0].items['s6-1'].t") >= 1000 and ev(p, "openQ") == "s6-2"
+    p.click('#startQ'); p.click('[data-act="nextQ"]'); assert ev(p, "db.running") is None and ev(p, "openQ") == "s6-3", "次へで止まる"
+    p.click('#startQ'); p.click('[data-act="closeDetail"]'); assert ev(p, "db.running.q") == "s6-3", "一覧に戻るだけなら止めない"
+    p.click('.tile.running'); assert ev(p, "db.running.q") == "s6-3" and ev(p, "openQ") == "s6-3", "計測中の問題を開き直しても止めない"
+    p.click('[data-act="closeDetail"]'); p.click('.tile[data-q="s7"]')
+    assert ev(p, "db.running") is None and ev(p, "openQ") == "s7", "一覧から別の問題を開いたら止まる"
     p.click('[data-act="closeDetail"]'); shot(p, "book")
     p.click('[data-act="openAna"]'); shot(p, "ana"); p.click('[data-act="closeAna"]'); p.click('[data-act="closeBook"]')
+
+    # 3b. 開き直したあと、ホームの計測中のカードをタップすると計測中の問題に戻る
+    p.click('.book'); p.click('.tile[data-q="s9"]'); p.click('#startQ'); p.reload()
+    assert ev(p, "tab") == "home" and ev(p, "openQ") is None
+    p.click('.runcard .hint'); assert ev(p, "tab") == "books" and ev(p, "openQ") == "s9" and ev(p, "$('#detail').classList.contains('show')")
+    assert ev(p, "db.running.q") == "s9", "開くだけで止めない"
+    p.click('#startQ'); p.click('[data-act="closeDetail"]'); p.click('[data-act="closeBook"]')
+
+    # 3c. 番号の範囲（例題124〜例題266）と区切り
+    p.click('[data-act="addBook"]'); p.fill('#form input[data-i="1"]', 'フォーカス')
+    p.fill('#form input[data-i="2"]', '124'); p.fill('#form input[data-i="3"]', '266'); p.fill('#form input[data-i="4"]', '例題'); p.click('[data-f="ok"]')
+    ids = ev(p, "unitIds(B(bookId))"); assert ids[0] == "例題124" and ids[-1] == "例題266" and len(ids) == 143
+    p.click('[data-act="addSec"]'); assert ev(p, "$('#form input[data-i=\"1\"]').value") == "124"
+    p.fill('#form input[data-i="0"]', '1章'); p.fill('#form input[data-i="2"]', '150'); p.click('[data-f="ok"]')
+    p.click('[data-act="addSec"]'); assert ev(p, "$('#form input[data-i=\"1\"]').value") == "151", "次の区切りは前の区切りの次の番号から"
+    p.fill('#form input[data-i="0"]', '2章'); p.fill('#form input[data-i="1"]', '140'); p.click('[data-f="ok"]')
+    assert ev(p, "B(bookId).secs.length") == 1, "重なる区切りは作れない"
+    p.click('[data-act="addSec"]'); p.fill('#form input[data-i="0"]', '2章'); p.fill('#form input[data-i="2"]', '200'); p.click('[data-f="ok"]')
+    assert ev(p, "B(bookId).secs.length") == 2 and ev(p, "document.querySelectorAll('#bList .sec:not(.none)').length") == 2
+    assert ev(p, "document.querySelectorAll('#bList .sec.none').length") == 1, "区切りのない問題（201〜）の前に線"
+    p.click('.tile[data-q="例題130"]'); p.click('.dm.o'); assert "1章" in ev(p, "$('#dSub').textContent")
+    p.click('[data-act="closeDetail"]'); assert "1/27問" in ev(p, "$('#bList .sec').textContent")
+    shot(p, "secs")
+    p.click('.sec >> nth=1'); p.fill('#form input[data-i="0"]', '2章 微分'); p.click('[data-f="ok"]')
+    assert ev(p, "B(bookId).secs.find(x=>x.from===151).name") == "2章 微分"
+    # 範囲を変えても記録は番号でつながる
+    p.click('[data-act="editBook"]'); p.fill('#form input[data-i="2"]', '120'); p.click('[data-f="ok"]')
+    assert ev(p, "unitIds(B(bookId))[0]") == "例題120" and ev(p, "B(bookId).rounds[0].items['例題130'].m") == "o"
+    p.click('[data-act="closeBook"]')
 
     # 4. 問題なしの勉強（科目タイマー）と手入力
     p.click('#tabs [data-tab="home"]'); p.click('.subjbtn >> nth=1'); p.wait_for_timeout(1100)
