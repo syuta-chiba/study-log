@@ -101,7 +101,13 @@ with sync_playwright() as pw:
     p.click('.tile.running'); assert ev(p, "db.running.q") == "s6-3" and ev(p, "openQ") == "s6-3", "計測中の問題を開き直しても止めない"
     p.click('[data-act="closeDetail"]'); p.click('.tile[data-q="s7"]')
     assert ev(p, "db.running") is None and ev(p, "openQ") == "s7", "一覧から別の問題を開いたら止まる"
-    p.click('[data-act="closeDetail"]'); shot(p, "book")
+    # メモ（小問ごと・打つと保存・一覧に印）
+    p.click('[data-act="closeDetail"]'); p.click('.tile[data-q^="s6"]'); p.click('.part[data-q="s6-2"]'); p.fill('#dMemo', '符号ミス'); assert ev(p, "db.books[0].memo['s6-2']") == "符号ミス"
+    assert "符号ミス" in ev(p, "localStorage.getItem('s48-check-v1')")
+    p.click('.part[data-q="s6-1"]'); assert ev(p, "$('#dMemo').value") == ""
+    p.click('.part[data-q="s6-2"]'); assert ev(p, "$('#dMemo').value") == "符号ミス"
+    p.click('[data-act="closeDetail"]'); assert ev(p, "!!document.querySelector('.tile[data-q^=\"s6\"] .memo')")
+    shot(p, "book")
     p.click('[data-act="openAna"]'); shot(p, "ana"); p.click('[data-act="closeAna"]'); p.click('[data-act="closeBook"]')
 
     # 3b. 開き直したあと、ホームの計測中のカードをタップすると計測中の問題に戻る

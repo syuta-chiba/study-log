@@ -144,6 +144,8 @@ h2{font-size:15px; margin:22px 4px 8px; color:var(--sub); font-weight:600}
 .circle.start.on{background:#e0342f}
 .runcard .circle{width:72px; height:72px; font-size:15px}
 .dmarks{display:flex; gap:12px; margin-top:auto}
+.dmemo{display:block; width:100%; box-sizing:border-box; margin:14px 0; padding:10px 12px; border-radius:12px; border:1px solid var(--line); background:var(--card); color:var(--fg); font:inherit; font-size:16px; line-height:1.5; resize:vertical}
+.tile .memo{font-size:11px; color:var(--sub); border:1px solid var(--line); border-radius:6px; padding:1px 5px}
 .dm{flex:1; height:84px; border-radius:16px; border:3px solid var(--line); background:var(--card); font-size:40px; font-weight:800; color:var(--sub)}
 .dm.o.on{background:var(--o); border-color:var(--o); color:#fff}
 .dm.x.on{background:var(--x); border-color:var(--x); color:#fff}
@@ -232,6 +234,7 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
     <button class="circle reset" data-act="resetQ">リセット</button>
     <button class="circle start" data-act="toggleQ" id="startQ">スタート</button>
   </div>
+  <textarea class="dmemo" id="dMemo" rows="3" placeholder="メモ（まちがえた理由、使う公式など）"></textarea>
   <div class="dmarks">
     <button class="dm o" data-act="mark" data-m="o">○</button>
     <button class="dm x" data-act="mark" data-m="x">×</button>
@@ -257,6 +260,6 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 <div class="toast" id="toast"></div>
 <input type="file" id="bkFile" accept=".json,application/json" style="display:none">
 
-<script src="app.js?v=20261216203844" id="appjs"></script>
+<script src="app.js?v=20261216204312" id="appjs"></script>
 </body>
 </html>

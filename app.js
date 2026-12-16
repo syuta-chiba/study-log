@@ -249,7 +249,7 @@ function renderBook(){
       const open = runQ || g.subs.find(q => !mk(q)) || g.subs[0];   // 計測中か、まだの小問から開く
       return head + `<div class="tile${cls ? ' ' + cls : ''}${runQ ? ' running' : ''}" data-act="openQ" data-q="${open}">
         <div class="id">${esc(shown(b, g.base))} ${seqTag(b, g.base)}${multi ? ` <span class="p">${g.subs.length}問</span>` : ''}</div>
-        <div class="right"><span class="tm"${runQ ? ` data-live="qsum" data-base="${esc(g.base)}"` : ''}>${t || runQ ? fmt(t) : ''}</span>${st}</div></div>`; }).join('') + '</div>'
+        <div class="right">${g.subs.some(q => (b.memo || {})[q]) ? '<span class="memo">メモ</span>' : ''}<span class="tm"${runQ ? ` data-live="qsum" data-base="${esc(g.base)}"` : ''}>${t || runQ ? fmt(t) : ''}</span>${st}</div></div>`; }).join('') + '</div>'
     + `<button class="btn wide" data-act="addSec">＋ 区切り（章など）を作る</button>`
     + `<div class="hint" style="margin:6px 4px">例: 「2章 微分」を ${esc(b.prefix)}${Math.min(firstNo(b) + 10, lastNo(b))}〜${esc(b.prefix)}${lastNo(b)} のようにまとめられます。区切りごとに「例題124〜」のような表示の名前も付けられます。見出しをタップすると直せます</div>`;
 }
@@ -259,6 +259,7 @@ function renderDetail(){
   const b = B(bookId), ri = b.cur, it = b.rounds[ri].items[openQ] || {}, on = isRunQ(b, ri, openQ);
   const sec = secAt(b, baseOf(openQ));
   $('#dSub').innerHTML = dot(b.subjectId) + esc(b.name) + (sec ? ' ・ ' + esc(sec.name) : '') + ' ・ ' + esc(b.rounds[ri].name);
+  const mo = $('#dMemo'); if(document.activeElement !== mo) mo.value = (b.memo || {})[openQ] || '';   // 書いている途中は上書きしない
   $('#dTitle').textContent = lab(openQ, b); { const tg = seqTag(b, baseOf(openQ)); if(tg) $('#dTitle').innerHTML = esc(lab(openQ, b)) + ' ' + tg; }
   // 小問に分けた問題は、(1)(2)… を足した時間を上に出す（計測中は tick() が書き換える）
   const base = baseOf(openQ), subsAll = unitIds(b).filter(q => baseOf(q) === base), ds = $('#dSum');
@@ -530,7 +531,8 @@ const ACT = {
     const b = B(bookId), base = baseOf(openQ); b.parts = b.parts || {};
     const cur = b.parts[base] || 1, k = Number(d.k); if(!(k >= 1 && k <= 20) || k === cur) return;
     const gone = []; for(let i = k + 1; i <= cur; i++) gone.push(base + '-' + i);
-    const lost = b.rounds.some(r => gone.some(id => r.items[id] && (r.items[id].m || r.items[id].t))) || (db.running && db.running.book === b.id && gone.includes(db.running.q));
+    const M = b.memo || {};
+    const lost = gone.some(id => M[id]) || b.rounds.some(r => gone.some(id => r.items[id] && (r.items[id].m || r.items[id].t))) || (db.running && db.running.book === b.id && gone.includes(db.running.q));
     if(lost && !confirm(`${gone.map(q => lab(q, b)).join('、')} の記録が消えます。よろしいですか？`)) return;
     const ren = (ri, from, to) => { const r = b.rounds[ri]; if(r.items[from]){ r.items[to] = r.items[from]; delete r.items[from]; }
       const x = db.running; if(x && x.type === 'q' && x.book === b.id && x.round === ri && x.q === from) x.q = to; };
@@ -539,6 +541,9 @@ const ACT = {
       if(cur === 1 && k > 1) ren(ri, base, base + '-1');
       if(cur > 1 && k === 1) ren(ri, base + '-1', base);
     });
+    gone.forEach(id => delete M[id]);
+    const mv = (from, to) => { if(M[from] != null){ M[to] = M[from]; delete M[from]; } };
+    if(cur === 1 && k > 1) mv(base, base + '-1'); if(cur > 1 && k === 1) mv(base + '-1', base);
     if(k === 1) delete b.parts[base]; else b.parts[base] = k;
     if(!unitIds(b).includes(openQ)) openQ = k === 1 ? base : base + '-1';
     save(); renderAll(); },
@@ -553,7 +558,7 @@ const ACT = {
       if(confirm(`「${r.name}」を削除します。よろしいですか？`)){ if(db.running && db.running.book === b.id){ if(db.running.round === b.cur) db.running = null; else if(db.running.round > b.cur) db.running.round--; }
         b.rounds.splice(b.cur, 1); b.cur = 0; save(); renderAll(); } } },
   copyBook(){ const b = B(bookId), r = b.rounds[b.cur], lines = [b.name + ' ' + r.name];
-    unitIds(b).forEach(q => { const it = r.items[q] || {}; lines.push(`${lab(q, b)}\t${fmt(elapsedQ(b, b.cur, q))}\t${it.m ? MARK[it.m] : ''}\t${it.at ? dt(it.at) : ''}`); });
+    unitIds(b).forEach(q => { const it = r.items[q] || {}; lines.push(`${lab(q, b)}\t${fmt(elapsedQ(b, b.cur, q))}\t${it.m ? MARK[it.m] : ''}\t${it.at ? dt(it.at) : ''}${(b.memo || {})[q] ? '\t' + b.memo[q].replace(/\s+/g, ' ') : ''}`); });
     lines.push($('#bTotal').textContent.replace(/　（.*$/, ''));
     const text = lines.join('\n');
     navigator.clipboard.writeText(text).then(() => toast('コピーしました'), () => prompt('コピーしてください', text)); },
@@ -673,6 +678,9 @@ document.addEventListener('click', e => {
   if(el.tagName === 'A') e.preventDefault();
   const f = ACT[el.dataset.act]; if(f) f(el.dataset, el);
 });
+// メモは問題（小問）ごと。回をまたいで同じメモを使う。打つたびに保存（画面は描き直さない）
+$('#dMemo').addEventListener('input', e => { const b = B(bookId); if(!b || !openQ) return; b.memo = b.memo || {};
+  const v = e.target.value; if(v.trim()) b.memo[openQ] = v; else delete b.memo[openQ]; save(); });
 $('#round').addEventListener('change', e => { const b = B(bookId); b.cur = Number(e.target.value); filter = null; save(); renderAll(); });
 
 /* ---------- 表示を動かす（0.25 秒ごと） ---------- */

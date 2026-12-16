@@ -26,7 +26,7 @@
   v: 2,
   exams:    [{id, name, date:'YYYY-MM-DD'}],
   subjects: [{id, name, slot}],            // slot 0〜7 = 色（--c0〜--c7）、8 = 灰色
-  books:    [{id, subjectId, name, start?, count, prefix, parts:{s4:2}, secs?:[{id, name, from, to, lp?, ls?}], target:'YYYY-MM-DD'|'', cur, rounds:[{name, items:{}}]}],
+  books:    [{id, subjectId, name, start?, count, prefix, parts:{s4:2}, secs?:[{id, name, from, to, lp?, ls?}], memo?:{問題id: 'メモ'}, target:'YYYY-MM-DD'|'', cur, rounds:[{name, items:{}}]}],
             // 問題の番号は start〜start+count-1（start がなければ 1 から。firstNo/lastNo）。secs = 章などの区切り（番号の範囲、重ならない）。lp+ls があれば、その範囲の問題を lp+(ls+番号-from) の名前で出す（例: 通し番号 82〜224 → 例題124〜266）。id は通し番号のまま。名前は lab(id, b) / shown(b, base) で出す
   running:  null | {type:'q', book, round, q, start} | {type:'free', sub, start},   // 同時に動くのは 1 つ
   log:      [{d:開始ms, ms, sub, book?, q?, manual?, fix?}],                      // 勉強時間の記録
@@ -77,3 +77,4 @@
 - 計測中の問題は、ホームのカード（と下のバー）をタップすると開けます（`ACT.openRun`）。開き直したあとホームに戻ってしまうため。
 - 計測中に別の問題（小問も含む）を開くと、計測中の問題は止まります（`goQ()`）。一覧に戻るだけ、計測中の問題を開き直すだけなら止めません。
 - 教材の問題は「最初の番号〜最後の番号」で決めます（例: 例題124〜例題266）。章などの区切り（`secs`）は、教材の一覧のいちばん下の「＋ 区切り」で作り、見出しをタップすると直せます。
+- 問題の画面のメモ（`#dMemo`）は `b.memo[問題id]` に入ります。小問ごと、回をまたいで同じメモです。打つたびに `save()` だけ呼び、画面は描き直しません（書いている途中に上書きしないため）。
