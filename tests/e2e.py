@@ -101,6 +101,14 @@ with sync_playwright() as pw:
     p.click('.tile.running'); assert ev(p, "db.running.q") == "s6-3" and ev(p, "openQ") == "s6-3", "計測中の問題を開き直しても止めない"
     p.click('[data-act="closeDetail"]'); p.click('.tile[data-q="s7"]')
     assert ev(p, "db.running") is None and ev(p, "openQ") == "s7", "一覧から別の問題を開いたら止まる"
+    # 時間を手で直す（時間・分・秒を選ぶ。: は打たない）
+    p.click('#watch'); assert ev(p, "!!$('#tM')")
+    p.select_option('#tM', '3'); p.select_option('#tS', '25'); p.click('[data-act="timeOk"]')
+    assert ev(p, "db.books[0].rounds[0].items.s7.t") == 205000 and ev(p, "$('#watch').textContent") == "3:25"
+    assert ev(p, "db.log.filter(l=>l.q==='s7' && l.fix).reduce((a,l)=>a+l.ms,0)") == 205000, "勉強時間も直す"
+    p.click('#watch'); assert ev(p, "$('#tM').value") == "3" and ev(p, "$('#tS').value") == "25"
+    shot(p, "timepick"); p.click('[data-sheet="close"]'); assert ev(p, "db.books[0].rounds[0].items.s7.t") == 205000
+    p.click('#watch'); p.click('[data-act="timeZero"]'); assert ev(p, "db.books[0].rounds[0].items.s7.t") == 0
     # メモ（小問ごと・打つと保存・一覧に印）
     p.click('[data-act="closeDetail"]'); p.click('.tile[data-q^="s6"]'); p.click('.part[data-q="s6-2"]'); p.fill('#dMemo', '符号ミス'); assert ev(p, "db.books[0].memo['s6-2']") == "符号ミス"
     assert "符号ミス" in ev(p, "localStorage.getItem('s48-check-v1')")

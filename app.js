@@ -70,7 +70,8 @@ const secAt = (b, base) => { const n = noOf(b, base); return (b.secs || []).find
 function shown(b, base){ const x = b && secAt(b, base); return x && x.ls != null ? (x.lp || '') + (x.ls + noOf(b, base) - x.from) : base; }
 // 教材の中で何問目か（1 からの通し番号）。表示の番号と違うときだけ小さく出す
 const seqOf = (b, base) => noOf(b, base) - firstNo(b) + 1;
-const seqTag = (b, base) => String(seqOf(b, base)) === shown(b, base) ? '' : `<span class="seq">${seqOf(b, base)}</span>`;
+const shownNo = (b, base) => { const x = secAt(b, base); return x && x.ls != null ? x.ls + noOf(b, base) - x.from : noOf(b, base); };
+const seqTag = (b, base) => seqOf(b, base) === shownNo(b, base) ? '' : `<span class="seq">${seqOf(b, base)}</span>`;
 const lab = (id, b) => { const [q, p] = id.split('-'), n = shown(b, q); return p ? `${n} (${p})` : n; };
 const item = (b, ri, q) => { const its = b.rounds[ri].items; return its[q] || (its[q] = {t:0, m:null}); };
 
@@ -465,6 +466,15 @@ const subjectOptions = () => db.subjects.map(s => ({value:s.id, label:s.name}));
 function nextSlot(){ const used = new Set(db.subjects.map(s => s.slot)); for(let i = 0; i < 8; i++) if(!used.has(i)) return i; return 8; }
 
 /* ---------- 操作 ---------- */
+// 開いている問題の時間を sec 秒にする（勉強時間の記録も差の分だけ直す）
+function setQTime(sec){
+  if(sheetClose) sheetClose();
+  const b = B(bookId); if(!b || !openQ) return;
+  if(isRunQ(b, b.cur, openQ)) stopRun();
+  const it = item(b, b.cur, openQ), diff = sec*1000 - it.t;
+  if(diff) db.log.push({d:it.s || Date.now(), ms:diff, sub:b.subjectId, book:b.id, q:openQ, fix:1});
+  it.t = sec*1000; if(!it.s && sec) it.s = Date.now(); save(); renderAll();
+}
 // 教材の「最初の番号〜最後の番号」を確かめる。だめなら toast を出して null
 function secCheck(b, v, self){
   if(!v.name) { toast('区切りの名前を入れてください'); return null; }
@@ -512,14 +522,16 @@ const ACT = {
     if(isRunQ(b, b.cur, openQ)){ db.running = null; }
     if(it.t) db.log.push({d:it.s || Date.now(), ms:-it.t, sub:b.subjectId, book:b.id, q:openQ, fix:1});
     it.t = 0; delete it.s; save(); renderAll(); },
-  editTime(){ const b = B(bookId), cur = elapsedQ(b, b.cur, openQ);
-    const v = prompt(lab(openQ, B(bookId)) + ' の時間（例 3:25 / 秒数 / 空で0）', fmt(cur)); if(v === null) return;
-    const s = v.trim(); let sec;
-    if(s === '') sec = 0; else if(/^\d+(:\d{1,2}){0,2}$/.test(s)) sec = s.split(':').reduce((a, x) => a*60 + Number(x), 0); else return toast('形式が違います');
-    if(isRunQ(b, b.cur, openQ)) stopRun();
-    const it = item(b, b.cur, openQ), diff = sec*1000 - it.t;
-    if(diff) db.log.push({d:it.s || Date.now(), ms:diff, sub:b.subjectId, book:b.id, q:openQ, fix:1});   // 勉強時間の記録も直す
-    it.t = sec*1000; if(!it.s && sec) it.s = Date.now(); save(); renderAll(); },
+  // 時間を手で直す: iPhone のタイマーのように、時間・分・秒をくるくる回して選ぶ（: は打たない）
+  editTime(){ const b = B(bookId), sec = Math.floor(elapsedQ(b, b.cur, openQ) / 1000);
+    const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
+    const sel = (id, max, v, unit) => `<div class="tpick"><select id="${id}">${Array.from({length:max + 1}, (_, i) => `<option value="${i}"${i === v ? ' selected' : ''}>${i}</option>`).join('')}</select><span>${unit}</span></div>`;
+    openSheet(`<h3>${esc(lab(openQ, b))} の時間</h3>
+      <div class="tpicks">${sel('tH', Math.max(9, h), h, '時間')}${sel('tM', 59, m, '分')}${sel('tS', 59, s, '秒')}</div>
+      <div class="hint" style="margin:0 2px 10px">数字をタップすると、回して選べます</div>
+      <div style="display:flex; gap:8px"><button class="btn" style="flex:1" data-sheet="close">やめる</button><button class="btn" style="flex:1" data-act="timeZero">0 にする</button><button class="btn primary" style="flex:1" data-act="timeOk">決める</button></div>`); },
+  timeOk(){ const v = id => Number($('#' + id).value); setQTime(v('tH') * 3600 + v('tM') * 60 + v('tS')); },
+  timeZero(){ setQTime(0); },
   // 小問の数はボタンで選ぶ（下から出るシート）
   split(){ const b = B(bookId), base = baseOf(openQ), cur = (b.parts || {})[base] || 1;
     const btn = (k, t) => `<button class="btn${k === cur ? ' primary' : ''}" data-act="splitTo" data-k="${k}"${k === 1 ? ' style="grid-column:1 / -1"' : ''}>${t}</button>`;
