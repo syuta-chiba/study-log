@@ -131,6 +131,7 @@ with sync_playwright() as pw:
     # 範囲を変えても記録は番号でつながる
     p.click('[data-act="editBook"]'); p.fill('#form input[data-i="2"]', '120'); p.click('[data-f="ok"]')
     assert ev(p, "unitIds(B(bookId))[0]") == "例題120" and ev(p, "B(bookId).rounds[0].items['例題130'].m") == "o"
+    assert "1問目" in ev(p, "$('.tile[data-q=\"例題120\"] .id').textContent") and "11問目" in ev(p, "$('.tile[data-q=\"例題130\"] .id').textContent"), "1 からの通し番号も出す"
     p.click('[data-act="closeBook"]')
 
     # 3d. 1〜224 の通し番号のまま、区切りに「例題124〜」の名前を付けて出す
@@ -140,12 +141,12 @@ with sync_playwright() as pw:
     p.fill('#form input[data-i="3"]', '例題'); p.fill('#form input[data-i="4"]', '124'); p.click('[data-f="ok"]')
     assert ev(p, "B(bookId).secs[0].ls") == 124 and ev(p, "unitIds(B(bookId)).length") == 224, "通し番号はそのまま"
     assert "例題124〜例題266" in ev(p, "$('#bList .sec').textContent")
-    assert ev(p, "$('.tile[data-q=\"82\"] .id').textContent").startswith("例題124") and ev(p, "$('.tile[data-q=\"81\"] .id').textContent") == "81"
+    assert ev(p, "$('.tile[data-q=\"82\"] .id').textContent").startswith("例題124") and ev(p, "$('.tile[data-q=\"81\"] .id').textContent").strip() == "81" and "82問目" in ev(p, "$('.tile[data-q=\"82\"] .id').textContent")
     p.click('.tile[data-q="224"]'); assert ev(p, "$('#dTitle').textContent").startswith("例題266")
     p.click('#startQ'); assert "例題266" in ev(p, "runLabel()"); p.click('#startQ'); p.click('[data-act="closeDetail"]')
     shot(p, "label")
     p.click('.sec'); p.fill('#form input[data-i="4"]', ''); p.click('[data-f="ok"]')
-    assert ev(p, "$('.tile[data-q=\"82\"] .id').textContent") == "82", "空にすると通し番号に戻る"
+    assert ev(p, "$('.tile[data-q=\"82\"] .id').textContent").strip() == "82", "空にすると通し番号に戻る"
     p.click('[data-act="closeBook"]')
 
     # 4. 問題なしの勉強（科目タイマー）と手入力

@@ -68,6 +68,9 @@ const baseOf = id => id.split('-')[0];
 // 区切りに「表示する名前」（例: 例題 + 124）があれば、通し番号の代わりにそれを出す
 const secAt = (b, base) => { const n = noOf(b, base); return (b.secs || []).find(x => n >= x.from && n <= x.to) || null; };
 function shown(b, base){ const x = b && secAt(b, base); return x && x.ls != null ? (x.lp || '') + (x.ls + noOf(b, base) - x.from) : base; }
+// 教材の中で何問目か（1 からの通し番号）。表示の番号と違うときだけ小さく出す
+const seqOf = (b, base) => noOf(b, base) - firstNo(b) + 1;
+const seqTag = (b, base) => String(seqOf(b, base)) === shown(b, base) ? '' : `<span class="seq">${seqOf(b, base)}問目</span>`;
 const lab = (id, b) => { const [q, p] = id.split('-'), n = shown(b, q); return p ? `${n} (${p})` : n; };
 const item = (b, ri, q) => { const its = b.rounds[ri].items; return its[q] || (its[q] = {t:0, m:null}); };
 
@@ -245,7 +248,7 @@ function renderBook(){
         : `<span class="st${ms[0] ? '' : ' none'}">${ms[0] ? MARK[ms[0]] : (runQ ? '計測中' : 'まだ')}</span>`;
       const open = runQ || g.subs.find(q => !mk(q)) || g.subs[0];   // 計測中か、まだの小問から開く
       return head + `<div class="tile${cls ? ' ' + cls : ''}${runQ ? ' running' : ''}" data-act="openQ" data-q="${open}">
-        <div class="id">${esc(shown(b, g.base))}${shown(b, g.base) !== g.base ? ` <span class="seq">${esc(g.base)}</span>` : ''}${multi ? ` <span class="p">${g.subs.length}問</span>` : ''}</div>
+        <div class="id">${esc(shown(b, g.base))} ${seqTag(b, g.base)}${multi ? ` <span class="p">${g.subs.length}問</span>` : ''}</div>
         <div class="right"><span class="tm"${runQ ? ` data-live="qsum" data-base="${esc(g.base)}"` : ''}>${t || runQ ? fmt(t) : ''}</span>${st}</div></div>`; }).join('') + '</div>'
     + `<button class="btn wide" data-act="addSec">＋ 区切り（章など）を作る</button>`
     + `<div class="hint" style="margin:6px 4px">例: 「2章 微分」を ${esc(b.prefix)}${Math.min(firstNo(b) + 10, lastNo(b))}〜${esc(b.prefix)}${lastNo(b)} のようにまとめられます。区切りごとに「例題124〜」のような表示の名前も付けられます。見出しをタップすると直せます</div>`;
@@ -256,7 +259,7 @@ function renderDetail(){
   const b = B(bookId), ri = b.cur, it = b.rounds[ri].items[openQ] || {}, on = isRunQ(b, ri, openQ);
   const sec = secAt(b, baseOf(openQ));
   $('#dSub').innerHTML = dot(b.subjectId) + esc(b.name) + (sec ? ' ・ ' + esc(sec.name) : '') + ' ・ ' + esc(b.rounds[ri].name);
-  $('#dTitle').textContent = lab(openQ, b); { const sh = shown(b, baseOf(openQ)); if(sh !== baseOf(openQ)) $('#dTitle').innerHTML = esc(lab(openQ, b)) + ` <small class="seq">${esc(baseOf(openQ))}</small>`; }
+  $('#dTitle').textContent = lab(openQ, b); { const tg = seqTag(b, baseOf(openQ)); if(tg) $('#dTitle').innerHTML = esc(lab(openQ, b)) + ' ' + tg; }
   // 小問に分けた問題は、(1)(2)… を足した時間を上に出す（計測中は tick() が書き換える）
   const base = baseOf(openQ), subsAll = unitIds(b).filter(q => baseOf(q) === base), ds = $('#dSum');
   if(subsAll.length > 1){ ds.innerHTML = `(1)〜(${subsAll.length}) の合計 <b data-live="qsum" data-base="${esc(base)}">${fmt(subsAll.reduce((a, q) => a + elapsedQ(b, ri, q), 0))}</b>`; ds.hidden = false; }
@@ -574,7 +577,7 @@ const ACT = {
     const v = await form('区切りを作る', [
       {key:'name', label:'区切りの名前', placeholder:'例: 2章 微分'},
       {key:'from', label:'最初の問題の番号', type:'number', value:from},
-      {key:'to', label:'最後の問題の番号', type:'number', value:lastNo(b), hint:'一覧の通し番号（左の数字）で入れます'},
+      {key:'to', label:'最後の問題の番号', type:'number', value:lastNo(b), hint:'問題の番号で入れます（表示の名前を付ける前の番号）'},
       {key:'lp', label:'表示する名前の前の文字（なくてもOK）', value:'', placeholder:'例: 例題'},
       {key:'ls', label:'表示する最初の番号（なくてもOK）', type:'number', value:'', hint:'例: 通し番号 82〜224 を「例題124〜例題266」と出すなら、例題 と 124'}]);
     if(!v) return; const x = secCheck(b, v, null); if(!x) return;
@@ -583,7 +586,7 @@ const ACT = {
     const v = await form('区切り', [
       {key:'name', label:'区切りの名前', value:x.name},
       {key:'from', label:'最初の問題の番号', type:'number', value:x.from},
-      {key:'to', label:'最後の問題の番号', type:'number', value:x.to, hint:'一覧の通し番号で入れます'},
+      {key:'to', label:'最後の問題の番号', type:'number', value:x.to, hint:'問題の番号で入れます（表示の名前を付ける前の番号）'},
       {key:'lp', label:'表示する名前の前の文字（なくてもOK）', value:x.lp || '', placeholder:'例: 例題'},
       {key:'ls', label:'表示する最初の番号（なくてもOK）', type:'number', value:x.ls ?? '', hint:'空にすると、通し番号のまま出します'}], {del:'この区切りを消す（問題と記録は消えません）'});
     if(!v) return;
