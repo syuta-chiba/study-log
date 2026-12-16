@@ -65,7 +65,10 @@ function unitIds(b){
   return out;
 }
 const baseOf = id => id.split('-')[0];
-const lab = id => { const [b, p] = id.split('-'); return p ? `${b} (${p})` : b; };
+// 区切りに「表示する名前」（例: 例題 + 124）があれば、通し番号の代わりにそれを出す
+const secAt = (b, base) => { const n = noOf(b, base); return (b.secs || []).find(x => n >= x.from && n <= x.to) || null; };
+function shown(b, base){ const x = b && secAt(b, base); return x && x.ls != null ? (x.lp || '') + (x.ls + noOf(b, base) - x.from) : base; }
+const lab = (id, b) => { const [q, p] = id.split('-'), n = shown(b, q); return p ? `${n} (${p})` : n; };
 const item = (b, ri, q) => { const its = b.rounds[ri].items; return its[q] || (its[q] = {t:0, m:null}); };
 
 /* ---------- 計測（同時に動くのは 1 つだけ） ---------- */
@@ -74,7 +77,7 @@ function elapsedQ(b, ri, q){ const it = b.rounds[ri] && b.rounds[ri].items[q]; l
 function runSub(){ const r = db.running; if(!r) return null; return r.type === 'q' ? (B(r.book) || {}).subjectId : r.sub; }
 function runLabel(){
   const r = db.running; if(!r) return '';
-  if(r.type === 'q'){ const b = B(r.book); return b ? `${subName(b.subjectId)}・${b.name} ${lab(r.q)}` : ''; }
+  if(r.type === 'q'){ const b = B(r.book); return b ? `${subName(b.subjectId)}・${b.name} ${lab(r.q, b)}` : ''; }
   return `${subName(r.sub)}（問題なしで勉強）`;
 }
 function stopRun(){
@@ -223,10 +226,10 @@ function renderBook(){
   const mk = q => (R.items[q] || {}).m || null;
   // 区切り（章など）: 区切りが変わるところに見出しを出す
   const secs = (b.secs || []).slice().sort((x, y) => x.from - y.from);
-  const secOf = base => { const n = noOf(b, base); return secs.find(x => n >= x.from && n <= x.to) || null; };
+  const secOf = base => secAt(b, base);
   const secHead = x => { const sq = ids.filter(q => secOf(baseOf(q)) === x), d = sq.filter(mk).length, o = sq.filter(q => mk(q) === 'o').length;
     const t = sq.reduce((a, q) => a + elapsedQ(b, ri, q), 0);
-    return `<div class="sec" data-act="editSec" data-id="${x.id}"><div class="n">${esc(x.name)} <span>${esc(b.prefix)}${x.from}〜${x.to}</span></div>
+    return `<div class="sec" data-act="editSec" data-id="${x.id}"><div class="n">${esc(x.name)} <span>${x.ls != null ? `${esc(x.lp || '')}${x.ls}〜${esc(x.lp || '')}${x.ls + x.to - x.from}（${esc(b.prefix)}${x.from}〜${x.to}）` : `${esc(b.prefix)}${x.from}〜${x.to}`}</span></div>
       <div class="s">${d}/${sq.length}問${d ? ' ・ 正答率 ' + Math.round(o/d*100) + '%' : ''}${t ? ' ・ ' + fmt(t) : ''}</div></div>`; };
   let lastSec;
   $('#bList').innerHTML = '<div class="grid">' + groups.filter(g => { if(!filter) return true;
@@ -242,18 +245,18 @@ function renderBook(){
         : `<span class="st${ms[0] ? '' : ' none'}">${ms[0] ? MARK[ms[0]] : (runQ ? '計測中' : 'まだ')}</span>`;
       const open = runQ || g.subs.find(q => !mk(q)) || g.subs[0];   // 計測中か、まだの小問から開く
       return head + `<div class="tile${cls ? ' ' + cls : ''}${runQ ? ' running' : ''}" data-act="openQ" data-q="${open}">
-        <div class="id">${esc(g.base)}${multi ? ` <span class="p">${g.subs.length}問</span>` : ''}</div>
+        <div class="id">${esc(shown(b, g.base))}${shown(b, g.base) !== g.base ? ` <span class="seq">${esc(g.base)}</span>` : ''}${multi ? ` <span class="p">${g.subs.length}問</span>` : ''}</div>
         <div class="right"><span class="tm"${runQ ? ` data-live="qsum" data-base="${esc(g.base)}"` : ''}>${t || runQ ? fmt(t) : ''}</span>${st}</div></div>`; }).join('') + '</div>'
     + `<button class="btn wide" data-act="addSec">＋ 区切り（章など）を作る</button>`
-    + `<div class="hint" style="margin:6px 4px">例: 「2章 微分」を ${esc(b.prefix)}${Math.min(firstNo(b) + 10, lastNo(b))}〜${esc(b.prefix)}${lastNo(b)} のようにまとめられます。見出しをタップすると直せます</div>`;
+    + `<div class="hint" style="margin:6px 4px">例: 「2章 微分」を ${esc(b.prefix)}${Math.min(firstNo(b) + 10, lastNo(b))}〜${esc(b.prefix)}${lastNo(b)} のようにまとめられます。区切りごとに「例題124〜」のような表示の名前も付けられます。見出しをタップすると直せます</div>`;
 }
 
 /* ---------- 問題の画面 ---------- */
 function renderDetail(){
   const b = B(bookId), ri = b.cur, it = b.rounds[ri].items[openQ] || {}, on = isRunQ(b, ri, openQ);
-  const sec = (b.secs || []).find(x => { const n = noOf(b, baseOf(openQ)); return n >= x.from && n <= x.to; });
+  const sec = secAt(b, baseOf(openQ));
   $('#dSub').innerHTML = dot(b.subjectId) + esc(b.name) + (sec ? ' ・ ' + esc(sec.name) : '') + ' ・ ' + esc(b.rounds[ri].name);
-  $('#dTitle').textContent = lab(openQ);
+  $('#dTitle').textContent = lab(openQ, b); { const sh = shown(b, baseOf(openQ)); if(sh !== baseOf(openQ)) $('#dTitle').innerHTML = esc(lab(openQ, b)) + ` <small class="seq">${esc(baseOf(openQ))}</small>`; }
   // 小問に分けた問題は、(1)(2)… を足した時間を上に出す（計測中は tick() が書き換える）
   const base = baseOf(openQ), subsAll = unitIds(b).filter(q => baseOf(q) === base), ds = $('#dSum');
   if(subsAll.length > 1){ ds.innerHTML = `(1)〜(${subsAll.length}) の合計 <b data-live="qsum" data-base="${esc(base)}">${fmt(subsAll.reduce((a, q) => a + elapsedQ(b, ri, q), 0))}</b>`; ds.hidden = false; }
@@ -317,7 +320,7 @@ function renderAna(){
   // 苦手な問題（× か △ が付いたことがある問題）
   const weak = ids.map(q => ({q, ms:b.rounds.map(r => (r.items[q] || {}).m).filter(Boolean)})).filter(x => x.ms.some(m => m !== 'o'));
   h += '<h2>苦手な問題（×・△ が付いたことがある）</h2>';
-  h += weak.length ? '<div class="rows">' + weak.map(x => `<div class="rowi"><b>${esc(lab(x.q))}</b><span class="r">${x.ms.map(m => MARK[m]).join(' → ')}</span></div>`).join('') + '</div>'
+  h += weak.length ? '<div class="rows">' + weak.map(x => `<div class="rowi"><b>${esc(lab(x.q, b))}</b><span class="r">${x.ms.map(m => MARK[m]).join(' → ')}</span></div>`).join('') + '</div>'
     : '<div class="note empty">ありません</div>';
   if(A.length > dated.length) h += `<div class="hint" style="margin-top:12px">日時の記録を始める前に付けた ${A.length - dated.length} 問は、日別とペースには入っていません</div>`;
   h += '<div class="hint" style="margin-top:8px">正答率 = ○ ÷ 解いた問題（△は正解に入れていません）。日付は○×△を付けた日で数えています</div>';
@@ -466,7 +469,8 @@ function secCheck(b, v, self){
   if(z < firstNo(b) || a > lastNo(b)) { toast(`この教材の問題は ${firstNo(b)}〜${lastNo(b)} 番です`); return null; }
   const o = (b.secs || []).find(s => s !== self && a <= s.to && z >= s.from);
   if(o) { toast(`「${o.name}」（${o.from}〜${o.to}）と重なっています`); return null; }
-  return {name:v.name, from:a, to:z};
+  if(v.ls != null && !(Number.isInteger(v.ls) && v.ls >= 0)) { toast('表示する最初の番号は 0 以上の整数で入れてください'); return null; }
+  return v.ls != null ? {name:v.name, from:a, to:z, lp:v.lp, ls:v.ls} : {name:v.name, from:a, to:z, lp:undefined, ls:undefined};
 }
 function noRange(v){
   const a = v.from, z = v.to;
@@ -477,7 +481,7 @@ function noRange(v){
 // 問題を開く。問題の計測中に別の問題を開いたら、計測中の問題は止める（時間が進み続けないように）。科目タイマーは止めない
 function goQ(q){
   const r = db.running;
-  if(r && r.type === 'q' && !isRunQ(B(bookId), B(bookId).cur, q)){ const name = lab(r.q); stopRun(); save(); toast(name + ' をストップしました'); }
+  if(r && r.type === 'q' && !isRunQ(B(bookId), B(bookId).cur, q)){ const name = lab(r.q, B(r.book)); stopRun(); save(); toast(name + ' をストップしました'); }
   openQ = q; renderAll();
 }
 const ACT = {
@@ -505,7 +509,7 @@ const ACT = {
     if(it.t) db.log.push({d:it.s || Date.now(), ms:-it.t, sub:b.subjectId, book:b.id, q:openQ, fix:1});
     it.t = 0; delete it.s; save(); renderAll(); },
   editTime(){ const b = B(bookId), cur = elapsedQ(b, b.cur, openQ);
-    const v = prompt(lab(openQ) + ' の時間（例 3:25 / 秒数 / 空で0）', fmt(cur)); if(v === null) return;
+    const v = prompt(lab(openQ, B(bookId)) + ' の時間（例 3:25 / 秒数 / 空で0）', fmt(cur)); if(v === null) return;
     const s = v.trim(); let sec;
     if(s === '') sec = 0; else if(/^\d+(:\d{1,2}){0,2}$/.test(s)) sec = s.split(':').reduce((a, x) => a*60 + Number(x), 0); else return toast('形式が違います');
     if(isRunQ(b, b.cur, openQ)) stopRun();
@@ -516,7 +520,7 @@ const ACT = {
   split(){ const b = B(bookId), base = baseOf(openQ), cur = (b.parts || {})[base] || 1;
     const btn = (k, t) => `<button class="btn${k === cur ? ' primary' : ''}" data-act="splitTo" data-k="${k}"${k === 1 ? ' style="grid-column:1 / -1"' : ''}>${t}</button>`;
     let g = ''; for(let k = 2; k <= 10; k++) g += btn(k, `(1)〜(${k})`);
-    openSheet(`<h3>${esc(lab(base))} を小問に分ける</h3>
+    openSheet(`<h3>${esc(lab(base, b))} を小問に分ける</h3>
       <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin:12px 0">${btn(1, '分けない')}${g}</div>
       <button class="btn wide" data-sheet="close">やめる</button>`); },
   splitTo(d){ if(sheetClose) sheetClose();
@@ -524,7 +528,7 @@ const ACT = {
     const cur = b.parts[base] || 1, k = Number(d.k); if(!(k >= 1 && k <= 20) || k === cur) return;
     const gone = []; for(let i = k + 1; i <= cur; i++) gone.push(base + '-' + i);
     const lost = b.rounds.some(r => gone.some(id => r.items[id] && (r.items[id].m || r.items[id].t))) || (db.running && db.running.book === b.id && gone.includes(db.running.q));
-    if(lost && !confirm(`${gone.map(lab).join('、')} の記録が消えます。よろしいですか？`)) return;
+    if(lost && !confirm(`${gone.map(q => lab(q, b)).join('、')} の記録が消えます。よろしいですか？`)) return;
     const ren = (ri, from, to) => { const r = b.rounds[ri]; if(r.items[from]){ r.items[to] = r.items[from]; delete r.items[from]; }
       const x = db.running; if(x && x.type === 'q' && x.book === b.id && x.round === ri && x.q === from) x.q = to; };
     b.rounds.forEach((r, ri) => {
@@ -546,7 +550,7 @@ const ACT = {
       if(confirm(`「${r.name}」を削除します。よろしいですか？`)){ if(db.running && db.running.book === b.id){ if(db.running.round === b.cur) db.running = null; else if(db.running.round > b.cur) db.running.round--; }
         b.rounds.splice(b.cur, 1); b.cur = 0; save(); renderAll(); } } },
   copyBook(){ const b = B(bookId), r = b.rounds[b.cur], lines = [b.name + ' ' + r.name];
-    unitIds(b).forEach(q => { const it = r.items[q] || {}; lines.push(`${lab(q)}\t${fmt(elapsedQ(b, b.cur, q))}\t${it.m ? MARK[it.m] : ''}\t${it.at ? dt(it.at) : ''}`); });
+    unitIds(b).forEach(q => { const it = r.items[q] || {}; lines.push(`${lab(q, b)}\t${fmt(elapsedQ(b, b.cur, q))}\t${it.m ? MARK[it.m] : ''}\t${it.at ? dt(it.at) : ''}`); });
     lines.push($('#bTotal').textContent.replace(/　（.*$/, ''));
     const text = lines.join('\n');
     navigator.clipboard.writeText(text).then(() => toast('コピーしました'), () => prompt('コピーしてください', text)); },
@@ -570,14 +574,18 @@ const ACT = {
     const v = await form('区切りを作る', [
       {key:'name', label:'区切りの名前', placeholder:'例: 2章 微分'},
       {key:'from', label:'最初の問題の番号', type:'number', value:from},
-      {key:'to', label:'最後の問題の番号', type:'number', value:lastNo(b)}]);
+      {key:'to', label:'最後の問題の番号', type:'number', value:lastNo(b), hint:'一覧の通し番号（左の数字）で入れます'},
+      {key:'lp', label:'表示する名前の前の文字（なくてもOK）', value:'', placeholder:'例: 例題'},
+      {key:'ls', label:'表示する最初の番号（なくてもOK）', type:'number', value:'', hint:'例: 通し番号 82〜224 を「例題124〜例題266」と出すなら、例題 と 124'}]);
     if(!v) return; const x = secCheck(b, v, null); if(!x) return;
     (b.secs = secs).push({id:uid(), ...x}); save(); renderAll(); },
   async editSec(d){ const b = B(bookId), x = (b.secs || []).find(s => s.id === d.id); if(!x) return;
     const v = await form('区切り', [
       {key:'name', label:'区切りの名前', value:x.name},
       {key:'from', label:'最初の問題の番号', type:'number', value:x.from},
-      {key:'to', label:'最後の問題の番号', type:'number', value:x.to}], {del:'この区切りを消す（問題と記録は消えません）'});
+      {key:'to', label:'最後の問題の番号', type:'number', value:x.to, hint:'一覧の通し番号で入れます'},
+      {key:'lp', label:'表示する名前の前の文字（なくてもOK）', value:x.lp || '', placeholder:'例: 例題'},
+      {key:'ls', label:'表示する最初の番号（なくてもOK）', type:'number', value:x.ls ?? '', hint:'空にすると、通し番号のまま出します'}], {del:'この区切りを消す（問題と記録は消えません）'});
     if(!v) return;
     if(v._del){ b.secs = b.secs.filter(s => s !== x); save(); renderAll(); return; }
     const y = secCheck(b, v, x); if(!y) return; Object.assign(x, y); save(); renderAll(); },
@@ -773,7 +781,7 @@ function mdReport(){
     const rows = ids.filter(q => b.rounds.some(r => r.items[q] && (r.items[q].m || r.items[q].t)));
     if(rows.length){
       L.push('', '| 問題 | ' + b.rounds.map(r => c(r.name)).join(' | ') + ' |', '|---|' + b.rounds.map(() => '---|').join(''));
-      rows.forEach(q => L.push(`| ${c(lab(q))} | ` + b.rounds.map(r => { const it = r.items[q]; if(!it || !(it.m || it.t)) return '';
+      rows.forEach(q => L.push(`| ${c(lab(q, b))} | ` + b.rounds.map(r => { const it = r.items[q]; if(!it || !(it.m || it.t)) return '';
         return [it.m ? MARK[it.m] : '', it.t ? fmt(it.t) : '', it.at ? md(dayKey(it.at)) : ''].filter(Boolean).join(' '); }).join(' | ') + ' |'));
     }
   });
