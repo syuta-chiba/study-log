@@ -70,7 +70,7 @@ const secAt = (b, base) => { const n = noOf(b, base); return (b.secs || []).find
 function shown(b, base){ const x = b && secAt(b, base); return x && x.ls != null ? (x.lp || '') + (x.ls + noOf(b, base) - x.from) : base; }
 // 教材の中で何問目か（1 からの通し番号）。表示の番号と違うときだけ小さく出す
 const seqOf = (b, base) => noOf(b, base) - firstNo(b) + 1;
-const seqTag = (b, base) => String(seqOf(b, base)) === shown(b, base) ? '' : `<span class="seq">${seqOf(b, base)}問目</span>`;
+const seqTag = (b, base) => String(seqOf(b, base)) === shown(b, base) ? '' : `<span class="seq">${seqOf(b, base)}</span>`;
 const lab = (id, b) => { const [q, p] = id.split('-'), n = shown(b, q); return p ? `${n} (${p})` : n; };
 const item = (b, ri, q) => { const its = b.rounds[ri].items; return its[q] || (its[q] = {t:0, m:null}); };
 
