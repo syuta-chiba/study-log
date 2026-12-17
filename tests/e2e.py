@@ -87,7 +87,7 @@ with sync_playwright() as pw:
     assert ev(p, "openQ") == "s6-1" and ev(p, "db.books[0].rounds[0].items['s6-1'].m") == "o"
     assert not ev(p, "$('#form').classList.contains('show')"), "選んだらシートが閉じる"
     # 小問の合計が上に出る（(1) に 1:30 を足すと合計も変わる）
-    assert not ev(p, "$('#dSum').hidden") and "(1)〜(3)" in ev(p, "$('#dSum').textContent")
+    assert not ev(p, "$('#dSum').hidden") and "(3) までの合計" in ev(p, "$('#dSum').textContent")
     p.evaluate("db.books[0].rounds[0].items['s6-2'] = {t:90000, m:null}; renderAll()")
     assert ev(p, "$('#dSum b').textContent") == ev(p, "fmt(90000 + db.books[0].rounds[0].items['s6-1'].t + 0)")
     shot(p, "split")

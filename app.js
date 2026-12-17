@@ -274,7 +274,7 @@ function renderDetail(){
   $('#dTitle').textContent = lab(openQ, b); { const tg = seqTag(b, baseOf(openQ)); if(tg) $('#dTitle').innerHTML = esc(lab(openQ, b)) + ' ' + tg; }
   // 小問に分けた問題は、(1)(2)… を足した時間を上に出す（計測中は tick() が書き換える）
   const base = baseOf(openQ), subsAll = unitIds(b).filter(q => baseOf(q) === base), ds = $('#dSum');
-  if(subsAll.length > 1){ ds.innerHTML = `(1)〜(${subsAll.length}) の合計 <b data-live="qsum" data-base="${esc(base)}">${fmt(subsAll.reduce((a, q) => a + elapsedQ(b, ri, q), 0))}</b>`; ds.hidden = false; }
+  if(subsAll.length > 1){ ds.innerHTML = `(${subsAll.length}) までの合計 <b data-live="qsum" data-base="${esc(base)}">${fmt(subsAll.reduce((a, q) => a + elapsedQ(b, ri, q), 0))}</b>`; ds.hidden = false; }
   else { ds.innerHTML = ''; ds.hidden = true; }
   $('#dWhen').innerHTML = (it.s ? '開始 ' + dt(it.s) : 'まだ始めていません') + (it.at && it.m ? '<br>' + MARK[it.m] + 'を付けた日時 ' + dt(it.at) : '');
   const k = (b.parts || {})[baseOf(openQ)] || 1;
@@ -545,8 +545,8 @@ const ACT = {
   // 小問の数はボタンで選ぶ（下から出るシート）
   split(){ const b = B(bookId), base = baseOf(openQ), cur = (b.parts || {})[base] || 1;
     const btn = (k, t) => `<button class="btn${k === cur ? ' primary' : ''}" data-act="splitTo" data-k="${k}"${k === 1 ? ' style="grid-column:1 / -1"' : ''}>${t}</button>`;
-    let g = ''; for(let k = 2; k <= 10; k++) g += btn(k, `(1)〜(${k})`);
-    openSheet(`<h3>${esc(lab(base, b))} を小問に分ける</h3>
+    let g = ''; for(let k = 2; k <= 10; k++) g += btn(k, `(${k})`);
+    openSheet(`<h3>${esc(lab(base, b))} を小問に分ける</h3><div class="hint" style="margin:2px 2px 0">いくつまであるかを選んでください（(3) なら (1)(2)(3)）</div>
       <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin:12px 0">${btn(1, '分けない')}${g}</div>
       <button class="btn wide" data-sheet="close">やめる</button>`); },
   splitTo(d){ if(sheetClose) sheetClose();
