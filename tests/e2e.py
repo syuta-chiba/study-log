@@ -60,6 +60,9 @@ with sync_playwright() as pw:
     p = device(); ev(p, "d=>{localStorage.clear(); localStorage.setItem('s48-check-v1', JSON.stringify(d))}", V1); p.reload()
     assert ev(p, "db.v") == 2 and ev(p, "db.books[0].name") == "s1〜s48"
     assert ev(p, "unitIds(db.books[0]).length") == 49, "s4 が (1)(2) に分かれている"
+    assert ev(p, "bookSummary(db.books[0]).n") == 48, "小問に分けても 1 問として数える"
+    assert ev(p, "bookSummary(db.books[0]).done") == 3, "s4 は (2) がまだなので済みに入れない（s1 s2 s5）"
+    assert ev(p, "probs(db.books[0], db.books[0].rounds[0]).find(x=>x.q==='s4').m") is None
     assert ev(p, "db.log.length") == 4, "問題の時間から勉強時間の記録を作る"
     shot(p, "home")
 

@@ -73,6 +73,16 @@ const seqOf = (b, base) => noOf(b, base) - firstNo(b) + 1;
 const shownNo = (b, base) => { const x = secAt(b, base); return x && x.ls != null ? x.ls + noOf(b, base) - x.from : noOf(b, base); };
 const seqTag = (b, base) => seqOf(b, base) === shownNo(b, base) ? '' : `<span class="seq">${seqOf(b, base)}</span>`;
 const lab = (id, b) => { const [q, p] = id.split('-'), n = shown(b, q); return p ? `${n} (${p})` : n; };
+// 問題ごとのまとめ（小問に分けた問題も 1 問として数える）。小問が全部 ○×△ 済みのときだけ「済み」。
+// 印: 全部 ○ なら ○、1 つでも × があれば ×、それ以外は △（一覧の色と同じ決まり）。at は最後に付けた日時
+function probs(b, r){
+  const out = [];
+  unitIds(b).forEach(q => { const base = baseOf(q), it = r.items[q] || {}, g = out[out.length - 1];
+    const p = g && g.q === base ? g : (out.push({q:base, ms:[], t:0, at:0}), out[out.length - 1]);
+    p.ms.push(it.m || null); p.t += it.t || 0; if(it.at) p.at = Math.max(p.at, it.at); });
+  out.forEach(p => { p.m = p.ms.every(Boolean) ? (p.ms.includes('x') ? 'x' : p.ms.includes('t') ? 't' : 'o') : null; if(!p.m || !p.at) p.at = undefined; });
+  return out;
+}
 const item = (b, ri, q) => { const its = b.rounds[ri].items; return its[q] || (its[q] = {t:0, m:null}); };
 
 /* ---------- 計測（同時に動くのは 1 つだけ） ---------- */
@@ -108,9 +118,9 @@ function rangeTotal(m, from, to, sub){ let t = 0; Object.keys(m).forEach(k => { 
 /* ---------- 計画（締切までに 1 日何問） ---------- */
 function plan(b){
   if(!b.target) return null;
-  const ids = unitIds(b), r = b.rounds[b.cur], t = today();
-  const done = ids.filter(q => r.items[q] && r.items[q].m).length;
-  const doneToday = ids.filter(q => { const it = r.items[q]; return it && it.m && it.at && dayKey(it.at) === t; }).length;
+  const ids = probs(b, b.rounds[b.cur]), t = today();
+  const done = ids.filter(p => p.m).length;
+  const doneToday = ids.filter(p => p.m && p.at && dayKey(p.at) === t).length;
   const daysLeft = daysBetween(t, b.target) + 1;     // 今日と締切の日を含む
   const left = ids.length - done;
   const need = daysLeft > 0 ? Math.ceil((left + doneToday) / daysLeft) : left + doneToday;
@@ -192,9 +202,8 @@ function renderHome(){
 
 /* ---------- 教材の一覧 ---------- */
 function bookSummary(b){
-  const ids = unitIds(b), r = b.rounds[b.cur];
-  const done = ids.filter(q => r.items[q] && r.items[q].m), o = done.filter(q => r.items[q].m === 'o').length;
-  return {n:ids.length, done:done.length, o};
+  const ps = probs(b, b.rounds[b.cur]), done = ps.filter(p => p.m);
+  return {n:ps.length, done:done.length, o:done.filter(p => p.m === 'o').length};
 }
 function renderBooks(){
   let h = '<h1 class="ttl">教材</h1>';
@@ -220,10 +229,11 @@ function renderBook(){
   const sel = $('#round');
   sel.innerHTML = b.rounds.map((r, i) => `<option value="${i}">${esc(r.name)}</option>`).join(''); sel.value = ri;
   const c = {o:0, x:0, t:0, none:0}; let total = 0;
-  ids.forEach(q => { const it = R.items[q]; c[it && it.m ? it.m : 'none']++; total += elapsedQ(b, ri, q); });
+  const PS = probs(b, R), pm = {}; PS.forEach(p => { c[p.m || 'none']++; pm[p.q] = p.m; });
+  ids.forEach(q => { total += elapsedQ(b, ri, q); });
   $('#bStats').innerHTML = ['o','x','t','none'].map(k => `<div class="stat ${k}${filter === k ? ' on' : ''}" data-act="filter" data-f="${k}"><b>${c[k]}</b>${k === 'none' ? '未' : MARK[k]}</div>`).join('');
-  const done = ids.length - c.none;
-  $('#bTotal').textContent = `合計 ${fmt(total)}　・　${done}/${ids.length}問` + (done ? `　・　正答率 ${Math.round(c.o/done*100)}%` : '') + (filter ? '　（絞り込み中）' : '');
+  const done = PS.length - c.none;
+  $('#bTotal').textContent = `合計 ${fmt(total)}　・　${done}/${PS.length}問` + (done ? `　・　正答率 ${Math.round(c.o/done*100)}%` : '') + (filter ? '　（絞り込み中）' : '');
   // 一覧は 1 問 1 行。小問に分けた問題も 1 行にまとめ、印を並べて出す（中の (1)(2) は問題の画面で切り替える）
   const groups = []; ids.forEach(q => { const g = groups[groups.length - 1];
     if(g && g.base === baseOf(q)) g.subs.push(q); else groups.push({base:baseOf(q), subs:[q]}); });
@@ -231,13 +241,13 @@ function renderBook(){
   // 区切り（章など）: 区切りが変わるところに見出しを出す
   const secs = (b.secs || []).slice().sort((x, y) => x.from - y.from);
   const secOf = base => secAt(b, base);
-  const secHead = x => { const sq = ids.filter(q => secOf(baseOf(q)) === x), d = sq.filter(mk).length, o = sq.filter(q => mk(q) === 'o').length;
-    const t = sq.reduce((a, q) => a + elapsedQ(b, ri, q), 0);
+  const secHead = x => { const sp = PS.filter(p => secOf(p.q) === x), d = sp.filter(p => p.m).length, o = sp.filter(p => p.m === 'o').length;
+    const t = ids.filter(q => secOf(baseOf(q)) === x).reduce((a, q) => a + elapsedQ(b, ri, q), 0), sq = sp;
     return `<div class="sec" data-act="editSec" data-id="${x.id}"><div class="n">${esc(x.name)} <span>${x.ls != null ? `${esc(x.lp || '')}${x.ls}〜${esc(x.lp || '')}${x.ls + x.to - x.from}（${esc(b.prefix)}${x.from}〜${x.to}）` : `${esc(b.prefix)}${x.from}〜${x.to}`}</span></div>
       <div class="s">${d}/${sq.length}問${d ? ' ・ 正答率 ' + Math.round(o/d*100) + '%' : ''}${t ? ' ・ ' + fmt(t) : ''}</div></div>`; };
   let lastSec;
   $('#bList').innerHTML = '<div class="grid">' + groups.filter(g => { if(!filter) return true;
-      return g.subs.some(q => filter === 'none' ? !mk(q) : mk(q) === filter); })
+      return filter === 'none' ? !pm[g.base] : pm[g.base] === filter; })
     .map(g => {
       const x = secOf(g.base); let head = '';
       if(x !== lastSec){ head = x ? secHead(x) : (lastSec ? '<div class="sec none"></div>' : ''); lastSec = x; }
@@ -282,10 +292,10 @@ function renderDetail(){
 
 /* ---------- 教材の分析 ---------- */
 function renderAna(){
-  const b = B(bookId), ids = unitIds(b);
+  const b = B(bookId), ids = unitIds(b), np = probs(b, b.rounds[0]).length;   // np = 問題の数（小問に分けても 1 問）
   $('#aTitle').textContent = b.name + ' の分析';
   const A = [];
-  b.rounds.forEach((r, ri) => ids.forEach(q => { const it = r.items[q]; if(it && it.m) A.push({ri, q, m:it.m, t:it.t, at:it.at}); }));
+  b.rounds.forEach((r, ri) => probs(b, r).forEach(p => { if(p.m) A.push({ri, q:p.q, m:p.m, t:p.t, at:p.at}); }));
   const cnt = a => ({o:a.filter(x => x.m === 'o').length, x:a.filter(x => x.m === 'x').length, t:a.filter(x => x.m === 't').length, n:a.length,
     time:a.reduce((s, x) => s + x.t, 0), timed:a.filter(x => x.t > 0).length});
   const avg = c => c.timed ? fmt(c.time / c.timed) : '—';
@@ -301,13 +311,13 @@ function renderAna(){
   h += `<h2>ペース（${esc(r.name)}）</h2>`;
   if(curDated.length){
     const first = Math.min(...curDated.map(x => x.at)), curDays = new Set(curDated.map(x => dayKey(x.at))).size;
-    const span = daysBetween(dayKey(first), today()) + 1, perDay = curDated.length / span, left = ids.length - cur.n;
+    const span = daysBetween(dayKey(first), today()) + 1, perDay = curDated.length / span, left = np - cur.n;
     let fin;
     if(left === 0) fin = '全問終わりました';
     else { const d = Math.ceil(left / perDay), f = addDays(today(), d); fin = `このペースだと、残り ${left} 問はあと約 <b>${d} 日</b>（${md(f)}ごろ）で終わります`; }
     const p = plan(b);
     if(p && left) fin += `<br>締切 ${md(b.target)} に間に合わせるには 1日 <b>${p.need} 問</b>`;
-    h += `<div class="cards">${card('進み具合', `${cur.n}<small> / ${ids.length} 問</small>`)}${card('正答率', pct(cur.o, cur.n))}
+    h += `<div class="cards">${card('進み具合', `${cur.n}<small> / ${np} 問</small>`)}${card('正答率', pct(cur.o, cur.n))}
       ${card('1日あたり（始めた日から）', `${perDay.toFixed(1)}<small> 問</small>`)}${card('取り組んだ日の平均', `${(curDated.length / curDays).toFixed(1)}<small> 問</small>`)}</div>
       <div class="note" style="margin-top:8px">${md(dayKey(first))} に始めて ${span} 日目（うち取り組んだ日 ${curDays} 日）<br>${fin}</div>`;
   } else h += '<div class="note empty">この回は、まだ日時つきの記録がありません</div>';
@@ -320,7 +330,7 @@ function renderAna(){
   } else h += '<div class="note empty">まだ記録がありません</div>';
   h += '<h2>回ごと</h2><table><tr><th>回</th><th>済</th><th>正答率</th><th>○</th><th>×</th><th>△</th><th>平均</th></tr>';
   b.rounds.forEach((rr, i) => { const c = cnt(A.filter(x => x.ri === i));
-    h += `<tr><td>${esc(rr.name)}</td><td>${c.n}/${ids.length}</td><td>${pct(c.o, c.n)}</td><td class="o">${c.o}</td><td class="x">${c.x}</td><td class="t">${c.t}</td><td>${avg(c)}</td></tr>`; });
+    h += `<tr><td>${esc(rr.name)}</td><td>${c.n}/${np}</td><td>${pct(c.o, c.n)}</td><td class="o">${c.o}</td><td class="x">${c.x}</td><td class="t">${c.t}</td><td>${avg(c)}</td></tr>`; });
   h += '</table>';
   // 苦手な問題（× か △ が付いたことがある問題）
   const weak = ids.map(q => ({q, ms:b.rounds.map(r => (r.items[q] || {}).m).filter(Boolean)})).filter(x => x.ms.some(m => m !== 'o'));
@@ -797,9 +807,9 @@ function mdReport(){
     L.push('', `## ${c(subName(b.subjectId))}：${c(b.name)}`, '');
     const meta = [];
     if(b.target){ const p = plan(b); meta.push(`締切 ${b.target.replace(/-/g, '/')}` + (p && p.left ? `（1日 ${p.need} 問ペース）` : '')); }
-    b.rounds.forEach(r => { const done = ids.filter(q => r.items[q] && r.items[q].m), o = done.filter(q => r.items[q].m === 'o').length;
+    b.rounds.forEach(r => { const ps = probs(b, r), done = ps.filter(p => p.m), o = done.filter(p => p.m === 'o').length;
       const tm = ids.reduce((a, q) => a + ((r.items[q] || {}).t || 0), 0);
-      meta.push(`${c(r.name)}: ${done.length}/${ids.length} 問・正答率 ${pct(o, done.length)}・${fmt(tm)}`); });
+      meta.push(`${c(r.name)}: ${done.length}/${ps.length} 問・正答率 ${pct(o, done.length)}・${fmt(tm)}`); });
     meta.forEach(x => L.push('- ' + x));
     const rows = ids.filter(q => b.rounds.some(r => r.items[q] && (r.items[q].m || r.items[q].t)));
     if(rows.length){
