@@ -250,7 +250,7 @@ function renderBook(){
       return filter === 'none' ? !pm[g.base] : pm[g.base] === filter; })
     .map(g => {
       const x = secOf(g.base); let head = '';
-      if(x !== lastSec){ head = x ? secHead(x) : (lastSec ? '<div class="sec none"></div>' : ''); lastSec = x; }
+      if(x !== lastSec){ head = x ? secHead(x) : (lastSec ? '<div class="sec none">区切りなし</div>' : ''); lastSec = x; }
       const ms = g.subs.map(mk), multi = g.subs.length > 1;
       const runQ = g.subs.find(q => isRunQ(b, ri, q)), t = g.subs.reduce((a, q) => a + elapsedQ(b, ri, q), 0);
       const cls = ms.every(Boolean) ? (ms.includes('x') ? 'x' : ms.includes('t') ? 't' : 'o') : '';   // 全部付いたら色を付ける
@@ -452,13 +452,16 @@ function renderSet(){
 }
 
 /* ---------- 入力フォーム ---------- */
+// 数字の欄: 全角の数字（日本語のキーボード）や空白も読む。空なら null、数字でなければ NaN
+function toNum(t){ const s = String(t).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[－ー−]/g, '-').replace(/[\s　,，]/g, '');
+  return s === '' ? null : /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN; }
 function form(title, fields, opts = {}){
   return new Promise(res => {
     const L = $('#form'), box = L.querySelector('.fields');
     L.querySelector('h3').textContent = title;
     box.innerHTML = fields.map((f, i) => `<label>${esc(f.label)}` + (f.type === 'select'
       ? `<select data-i="${i}">${f.options.map(o => `<option value="${esc(o.value)}"${o.value === f.value ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`
-      : `<input data-i="${i}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}${f.type === 'number' ? ' inputmode="numeric" min="0"' : ''}${f.type === 'password' ? ' autocomplete="off"' : ''}>`)
+      : `<input data-i="${i}" type="${f.type === 'number' ? 'text' : f.type || 'text'}" value="${esc(f.value ?? '')}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}${f.type === 'number' ? ' inputmode="numeric" autocomplete="off"' : ''}${f.type === 'password' ? ' autocomplete="off"' : ''}>`)
       + (f.hint ? `<small>${esc(f.hint)}</small>` : '') + '</label>').join('');
     const del = L.querySelector('.fdel'); del.style.display = opts.del ? '' : 'none'; del.textContent = opts.del || '';
     L.classList.add('show');
@@ -469,7 +472,9 @@ function form(title, fields, opts = {}){
       if(a === 'cancel') done(null);
       else if(a === 'del') done({_del:true});
       else { const v = {}; fields.forEach((f, i) => { const el = box.querySelector(`[data-i="${i}"]`);
-        v[f.key] = f.type === 'number' ? (el.value === '' ? null : Number(el.value)) : el.value.trim(); }); done(v); }
+        v[f.key] = f.type === 'number' ? toNum(el.value) : el.value.trim(); });
+        if(opts.check && !opts.check(v)) return;   // 入力がおかしいときは、シートを閉じずに直してもらう
+        done(v); }
     };
   });
 }
@@ -497,6 +502,7 @@ function secCheck(b, v, self){
   if(v.ls != null && !(Number.isInteger(v.ls) && v.ls >= 0)) { toast('表示する最初の番号は 0 以上の整数で入れてください'); return null; }
   return v.ls != null ? {name:v.name, from:a, to:z, lp:v.lp, ls:v.ls} : {name:v.name, from:a, to:z, lp:undefined, ls:undefined};
 }
+function bookCheck(v){ if(!v.name){ toast('教材の名前を入れてください'); return false; } return !!noRange(v); }
 function noRange(v){
   const a = v.from, z = v.to;
   if(!(Number.isInteger(a) && Number.isInteger(z) && a >= 0 && z >= a)) { toast('番号は 0 以上の整数で、最後 ≧ 最初 になるように入れてください'); return null; }
@@ -594,7 +600,7 @@ const ACT = {
       {key:'from', label:'最初の問題の番号', type:'number', value:1},
       {key:'to', label:'最後の問題の番号', type:'number', value:48, hint:'例: 例題124〜例題266 なら、124 と 266'},
       {key:'prefix', label:'番号の前に付ける文字（なくてもOK）', value:'', placeholder:'例: 例題 → 例題124, 例題125, …', hint:'(1)(2) の小問は、あとで問題ごとに分けられます。章などの区切りは、教材を開いた画面のいちばん下で作れます'},
-      {key:'target', label:'締切（この日までに1周する）', type:'date', value:'', hint:'入れると、ホームに「今日やる問題数」が出ます。あとで決めてもOK'}]);
+      {key:'target', label:'締切（この日までに1周する）', type:'date', value:'', hint:'入れると、ホームに「今日やる問題数」が出ます。あとで決めてもOK'}], {check:bookCheck});
     if(!v) return;
     if(!v.name) return toast('教材の名前を入れてください');
     const r = noRange(v); if(!r) return;
@@ -614,7 +620,7 @@ const ACT = {
       {key:'from', label:'最初の問題の番号', type:'number', value:from},
       {key:'to', label:'最後の問題の番号', type:'number', value:lastNo(b), hint:'問題の番号で入れます（表示の名前を付ける前の番号）'},
       {key:'lp', label:'表示する名前の前の文字（なくてもOK）', value:'', placeholder:'例: 例題'},
-      {key:'ls', label:'表示する最初の番号（なくてもOK）', type:'number', value:'', hint:'例: 通し番号 82〜224 を「例題124〜例題266」と出すなら、例題 と 124'}]);
+      {key:'ls', label:'表示する最初の番号（なくてもOK）', type:'number', value:'', hint:'例: 通し番号 82〜224 を「例題124〜例題266」と出すなら、例題 と 124'}], {check:v => !!secCheck(b, v, null)});
     if(!v) return; const x = secCheck(b, v, null); if(!x) return;
     (b.secs = secs).push({id:uid(), ...x}); save(); renderAll(); },
   async editSec(d){ if(sheetClose) sheetClose(); const b = B(bookId), x = (b.secs || []).find(s => s.id === d.id); if(!x) return;
@@ -623,7 +629,7 @@ const ACT = {
       {key:'from', label:'最初の問題の番号', type:'number', value:x.from},
       {key:'to', label:'最後の問題の番号', type:'number', value:x.to, hint:'問題の番号で入れます（表示の名前を付ける前の番号）'},
       {key:'lp', label:'表示する名前の前の文字（なくてもOK）', value:x.lp || '', placeholder:'例: 例題'},
-      {key:'ls', label:'表示する最初の番号（なくてもOK）', type:'number', value:x.ls ?? '', hint:'空にすると、通し番号のまま出します'}], {del:'この区切りを消す（問題と記録は消えません）'});
+      {key:'ls', label:'表示する最初の番号（なくてもOK）', type:'number', value:x.ls ?? '', hint:'空にすると、通し番号のまま出します'}], {del:'この区切りを消す（問題と記録は消えません）', check:v => !!secCheck(b, v, x)});
     if(!v) return;
     if(v._del){ b.secs = b.secs.filter(s => s !== x); save(); renderAll(); return; }
     const y = secCheck(b, v, x); if(!y) return; Object.assign(x, y); save(); renderAll(); },
@@ -635,7 +641,7 @@ const ACT = {
       {key:'from', label:'最初の問題の番号', type:'number', value:firstNo(b)},
       {key:'to', label:'最後の問題の番号', type:'number', value:lastNo(b), hint:'範囲をせまくしても、記録は消えずに見えなくなるだけです'},
       {key:'prefix', label:'番号の前に付ける文字', value:b.prefix, hint:'変えると、今までの記録とつながらなくなるので注意'},
-      {key:'target', label:'締切（この日までに今の回を1周する）', type:'date', value:b.target || ''}], {del:'この教材を削除'});
+      {key:'target', label:'締切（この日までに今の回を1周する）', type:'date', value:b.target || ''}], {del:'この教材を削除', check:bookCheck});
     if(!v) return;
     if(v._del){ if(!confirm(`「${b.name}」と、その○×△・時間の記録を削除します。\n（勉強時間の合計からは消えません）\nよろしいですか？`)) return;
       if(db.running && db.running.book === b.id) stopRun();

@@ -137,7 +137,8 @@ with sync_playwright() as pw:
     p.click('[data-act="addSec"]'); assert ev(p, "$('#form input[data-i=\"1\"]').value") == "151", "次の区切りは前の区切りの次の番号から"
     p.fill('#form input[data-i="0"]', '2章'); p.fill('#form input[data-i="1"]', '140'); p.click('[data-f="ok"]')
     assert ev(p, "B(bookId).secs.length") == 1, "重なる区切りは作れない"
-    p.click('[data-act="addSec"]'); p.fill('#form input[data-i="0"]', '2章'); p.fill('#form input[data-i="2"]', '200'); p.click('[data-f="ok"]')
+    assert ev(p, "$('#form').classList.contains('show')"), "まちがえたときはシートを閉じずに直せる"
+    p.fill('#form input[data-i="1"]', '１５１'); p.fill('#form input[data-i="2"]', '２００'); p.click('[data-f="ok"]')   # 全角の数字も読む
     assert ev(p, "B(bookId).secs.length") == 2 and ev(p, "document.querySelectorAll('#bList .sec:not(.none)').length") == 2
     assert ev(p, "document.querySelectorAll('#bList .sec.none').length") == 1, "区切りのない問題（201〜）の前に線"
     p.click('.tile[data-q="例題130"]'); p.click('.dm.o'); assert "1章" in ev(p, "$('#dSub').textContent")
