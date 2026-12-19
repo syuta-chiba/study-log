@@ -261,6 +261,7 @@ function renderBook(){
       return head + `<div class="tile${cls ? ' ' + cls : ''}${runQ ? ' running' : ''}" data-act="openQ" data-q="${open}">
         <div class="id">${esc(shown(b, g.base))} ${seqTag(b, g.base)}${multi ? ` <span class="p">${g.subs.length}問</span>` : ''}</div>
         <div class="right">${g.subs.some(q => (b.memo || {})[q]) ? '<span class="memo">メモ</span>' : ''}<span class="tm"${runQ ? ` data-live="qsum" data-base="${esc(g.base)}"` : ''}>${t || runQ ? fmt(t) : ''}</span>${st}</div></div>`; }).join('') + '</div>'
+    + ((b.secs || []).length ? `<button class="btn wide" data-act="listSec">区切りの一覧・直す（${b.secs.length}）</button>` : '')
     + `<button class="btn wide" data-act="addSec">＋ 区切り（章など）を作る</button>`
     + `<div class="hint" style="margin:6px 4px">例: 「2章 微分」を ${esc(b.prefix)}${Math.min(firstNo(b) + 10, lastNo(b))}〜${esc(b.prefix)}${lastNo(b)} のようにまとめられます。区切りごとに「例題124〜」のような表示の名前も付けられます。見出しをタップすると直せます</div>`;
 }
@@ -599,7 +600,14 @@ const ACT = {
     const r = noRange(v); if(!r) return;
     const b = {id:uid(), subjectId:v.sub, name:v.name, start:r.start, count:r.count, prefix:v.prefix.replace(/-/g, ''), parts:{}, target:v.target, cur:0, rounds:[{name:'1回目', items:{}}]};
     db.books.push(b); save(); bookId = b.id; renderAll(); toast('教材を追加しました'); },
-  async addSec(){ const b = B(bookId), secs = b.secs || [];
+  // 区切りの一覧（シート）。タップすると直す画面へ
+  listSec(){ const b = B(bookId), secs = (b.secs || []).slice().sort((x, y) => x.from - y.from);
+    const out = x => x.to < firstNo(b) || x.from > lastNo(b);   // 今の問題の範囲の外（一覧に見出しが出ない）
+    openSheet(`<h3>区切りの一覧</h3><div class="hint" style="margin:2px 2px 10px">直したい区切りをタップしてください</div>
+      <div class="rows">${secs.length ? secs.map(x => `<button class="secrow" data-act="editSec" data-id="${x.id}">
+        <b>${esc(x.name)}</b><span>${esc(b.prefix)}${x.from}〜${esc(b.prefix)}${x.to}${x.ls != null ? `　→ ${esc(x.lp || '')}${x.ls}〜${esc(x.lp || '')}${x.ls + x.to - x.from}` : ''}${out(x) ? '　<em>（問題の範囲の外）</em>' : ''}</span></button>`).join('') : '<div class="note empty">まだ区切りがありません</div>'}</div>
+      <div style="display:flex; gap:8px; margin-top:12px"><button class="btn" style="flex:1" data-sheet="close">閉じる</button><button class="btn primary" style="flex:1" data-act="addSec">＋ 区切りを作る</button></div>`); },
+  async addSec(){ if(sheetClose) sheetClose(); const b = B(bookId), secs = b.secs || [];
     const from = Math.min(Math.max(firstNo(b), ...secs.map(x => x.to + 1)), lastNo(b));
     const v = await form('区切りを作る', [
       {key:'name', label:'区切りの名前', placeholder:'例: 2章 微分'},
@@ -609,7 +617,7 @@ const ACT = {
       {key:'ls', label:'表示する最初の番号（なくてもOK）', type:'number', value:'', hint:'例: 通し番号 82〜224 を「例題124〜例題266」と出すなら、例題 と 124'}]);
     if(!v) return; const x = secCheck(b, v, null); if(!x) return;
     (b.secs = secs).push({id:uid(), ...x}); save(); renderAll(); },
-  async editSec(d){ const b = B(bookId), x = (b.secs || []).find(s => s.id === d.id); if(!x) return;
+  async editSec(d){ if(sheetClose) sheetClose(); const b = B(bookId), x = (b.secs || []).find(s => s.id === d.id); if(!x) return;
     const v = await form('区切り', [
       {key:'name', label:'区切りの名前', value:x.name},
       {key:'from', label:'最初の問題の番号', type:'number', value:x.from},

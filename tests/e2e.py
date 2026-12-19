@@ -145,6 +145,11 @@ with sync_playwright() as pw:
     shot(p, "secs")
     p.click('.sec >> nth=1'); p.fill('#form input[data-i="0"]', '2章 微分'); p.click('[data-f="ok"]')
     assert ev(p, "B(bookId).secs.find(x=>x.from===151).name") == "2章 微分"
+    # 区切りの一覧から選んで直す（範囲の外になった区切りも直せる）
+    p.click('[data-act="listSec"]'); assert ev(p, "document.querySelectorAll('.secrow').length") == 2
+    p.click('.secrow >> nth=0'); assert ev(p, "$('#form input[data-i=\"0\"]').value") == "1章"
+    p.fill('#form input[data-i="2"]', '149'); p.click('[data-f="ok"]'); assert ev(p, "B(bookId).secs.find(x=>x.name==='1章').to") == 149
+    p.click('[data-act="listSec"]'); shot(p, "seclist"); p.click('[data-sheet="close"]')
     # 範囲を変えても記録は番号でつながる
     p.click('[data-act="editBook"]'); p.fill('#form input[data-i="2"]', '120'); p.click('[data-f="ok"]')
     assert ev(p, "unitIds(B(bookId))[0]") == "例題120" and ev(p, "B(bookId).rounds[0].items['例題130'].m") == "o"
