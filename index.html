@@ -26,6 +26,7 @@
 html,body{margin:0; background:var(--bg); color:var(--fg);
   font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif; -webkit-user-select:none; user-select:none}
 button,select,input{font:inherit; color:inherit}
+a{color:var(--run)}
 .btn{padding:8px 12px; border-radius:10px; border:1px solid var(--line); background:var(--card); font-size:15px}
 .btn.sm{font-size:13px; padding:6px 10px}
 .btn.wide{display:block; width:100%; margin-top:8px; padding:12px}
@@ -86,7 +87,7 @@ h2{font-size:15px; margin:22px 4px 8px; color:var(--sub); font-weight:600}
 /* 重ねる画面 */
 .layer{position:fixed; inset:0; background:var(--bg); display:none; flex-direction:column; overflow-y:auto; -webkit-overflow-scrolling:touch}
 .layer.show{display:flex}
-#book{z-index:10} #detail,#ana{z-index:20} #form{z-index:30}
+#book,#recs{z-index:10} #detail,#ana{z-index:20} #form{z-index:30}
 .lhead{position:sticky; top:0; z-index:5; background:var(--bg); padding:calc(env(safe-area-inset-top) + 8px) 12px 8px; border-bottom:1px solid var(--line)}
 .dnav{display:flex; justify-content:space-between; align-items:center; gap:8px}
 .dnav .mid{font-weight:700; flex:1; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
@@ -172,6 +173,22 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 .tip b{font-variant-numeric:tabular-nums}
 .legend{display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; padding:4px 6px 4px}
 
+/* 教材ごとの勉強時間 */
+.bth{display:flex; justify-content:space-between; align-items:center; gap:6px} .bth span{display:flex; gap:4px; flex:none}
+.bt{padding:9px 12px; border-bottom:1px solid var(--line); font-size:14px} .bt:last-child{border-bottom:none}
+.bt .l{display:flex; align-items:baseline; gap:8px} .bt .n{flex:1; min-width:0; overflow-wrap:anywhere; line-height:1.4}
+.bt small{color:var(--sub); font-size:12px; margin-left:6px} .bt .tm{color:var(--sub); white-space:nowrap; font-variant-numeric:tabular-nums}
+.bt .l b{min-width:42px; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums}
+.bt .bar{height:8px; min-width:3px; border-radius:0 4px 4px 0; margin-top:6px}
+.bt.sum{display:flex; justify-content:space-between; color:var(--sub)} .bt.sum b{color:var(--fg)}
+.bookbtns{display:grid; gap:8px} .bookbtns .subjbtn{width:100%; min-width:0; padding:12px} .subjbtn .dot{flex:none; margin-right:0}
+.bookbtns .nm{min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis} .bookbtns .pl{flex:none}
+.btime{display:flex; justify-content:space-between; align-items:center; gap:8px; background:var(--card); border-radius:12px; padding:10px 12px; margin-bottom:8px}
+.btime b{font-variant-numeric:tabular-nums} .btime span{white-space:nowrap} .btime div>span+.hint{margin-left:8px} .btime .btn{flex:none; font-variant-numeric:tabular-nums} .btime .stop{background:var(--x); border-color:var(--x); color:#fff}
+#book .noqcv{display:flex; justify-content:center; margin-top:8px} #book .noqcv+.dsub{margin-top:8px}
+#book.noq .top,#book.noq .stats,#book.noq .total,#book.noq .lfoot{display:none}
+.circle.noqgo{width:132px; height:132px; font-size:22px}
+
 /* 今週の目標 */
 .ring{display:block; flex:none}
 .ring circle{fill:none; stroke-width:14} .ring .bg{stroke:var(--line)} .ring .fg{stroke:var(--run)} .ring.done .fg{stroke:var(--good)}
@@ -183,7 +200,24 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 .wbtns{display:flex; gap:8px; margin-top:10px} .wbtns .btn{flex:1}
 .week .ring{width:68px} .week .wk{font-size:13px; font-weight:600} .week b{font-variant-numeric:tabular-nums}
 
+/* 1件ずつの記録 */
+.days .go{color:var(--sub); padding-right:10px}
+.recday{display:flex; justify-content:space-between; align-items:baseline; margin:16px 4px 6px; font-size:15px}
+.recday span{font-size:13px; color:var(--sub); font-variant-numeric:tabular-nums}
+.rec{display:flex; align-items:center; gap:10px; padding:10px 12px; min-height:48px; border-bottom:1px solid var(--line); font-size:15px}
+.rec:last-child{border-bottom:none}
+.rec .tm{flex:none; width:88px; font-size:13px; color:var(--sub); font-variant-numeric:tabular-nums}
+.rec .nm{flex:1; min-width:0; overflow-wrap:anywhere; line-height:1.4} .rec .q{font-size:13px; color:var(--sub); padding-left:16px}
+.rec .ms{flex:none; font-variant-numeric:tabular-nums; text-align:right}
+.rec.fix .nm,.rec.fix .ms{color:var(--sub)}
+#undo{position:fixed; z-index:25; left:14px; right:14px; bottom:calc(env(safe-area-inset-bottom) + 16px); display:none; align-items:center; justify-content:space-between;
+  background:var(--fg); color:var(--bg); border-radius:14px; padding:8px 8px 8px 16px; font-size:15px}
+#undo.show{display:flex}
+#undo button{border:none; background:var(--bg); color:var(--fg); border-radius:10px; padding:10px 14px; font-weight:600}
+
 /* 入力フォーム */
+.frow{display:flex; gap:8px} #form .frow label{flex:1; min-width:0}
+#form .frow input,#form .frow select{min-width:0; -webkit-appearance:none; appearance:none}
 #form{background:rgba(0,0,0,.35); justify-content:flex-end}
 .tpicks{display:flex; gap:8px; margin:14px 0 8px}
 .tpick{flex:1; display:flex; align-items:center; gap:4px}
@@ -197,6 +231,24 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 #form .fbtns{display:flex; gap:8px; margin-top:4px}
 #form .fbtns .btn{flex:1; padding:12px}
 #form .fdel{width:100%; margin-top:12px; color:var(--x); background:none; border:none; padding:10px}
+
+/* 表紙と教材の検索 */
+.cover{position:relative; flex:none; display:block; width:46px; height:64px; border-radius:5px; overflow:hidden; background:var(--line)}
+.cover::before{content:"▤"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--sub); font-size:20px; opacity:.6}
+.cover img{position:absolute; inset:0; width:100%; height:100%; object-fit:contain}
+.cover.on{background:none} .cover.on::before{content:none}
+.cover.lg{width:69px; height:96px}
+.bookrow{display:flex; align-items:center; gap:12px}
+.bmain{flex:1; min-width:0; overflow-wrap:anywhere}
+.sbar{display:flex; gap:8px} #form .sbar input{flex:1; min-width:0; margin:0} .sbar .btn{flex:none}
+.smsg{margin:8px 2px; min-height:19px}
+.sitem{display:flex; align-items:center; gap:12px; width:100%; text-align:left; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:8px 10px; margin-bottom:6px}
+.sitem b{display:block; font-size:15px; line-height:1.4} .sitem .bmain span{display:block; font-size:12px; color:var(--sub); margin-top:2px}
+.sfoot{position:sticky; bottom:calc(-16px - env(safe-area-inset-bottom)); display:flex; gap:8px; margin:0 -16px calc(-16px - env(safe-area-inset-bottom)); padding:10px 16px calc(env(safe-area-inset-bottom) + 16px); background:var(--bg)}   /* 検索の結果が長くても、いつも押せる */
+.sfoot .btn{padding:12px} .sfoot .btn:last-child{flex:1}
+.cvbox{margin-bottom:12px} .cvrow{display:flex; align-items:center; gap:12px} .cvrow .hint{margin-bottom:6px} .cvfind:not(:empty){margin-top:10px}
+.qmode{margin-bottom:12px} .qmode .ql{font-size:13px; color:var(--sub); margin-bottom:4px} .qmode .hint{margin-top:6px}
+.qbtns{display:flex; gap:8px} .qbtns .btn{flex:1; padding:11px 4px} .qbtns .btn[aria-pressed=true]{border-color:var(--run); color:var(--run); font-weight:600}
 
 .toast{position:fixed; z-index:40; left:50%; bottom:140px; transform:translateX(-50%); background:rgba(0,0,0,.8); color:#fff;
   padding:10px 16px; border-radius:20px; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; text-align:center}
@@ -265,6 +317,14 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
   <div class="lbody" id="aBody"></div>
 </div>
 
+<!-- 1件ずつの記録 -->
+<div class="layer" id="recs">
+  <div class="lhead"><div class="dnav"><button class="btn" data-act="closeRecs">‹ 記録</button><div class="mid">1件ずつの記録</div><button class="btn" data-act="addManual">＋ 追加</button></div>
+    <div class="total">タップすると、直したり消したりできます</div></div>
+  <div class="lbody" id="recList"></div>
+</div>
+<div id="undo"><span></span><button data-act="undoRec">元に戻す</button></div>
+
 <!-- 入力フォーム -->
 <div class="layer" id="form">
   <div class="sheet">
@@ -277,6 +337,6 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 <div class="toast" id="toast"></div>
 <input type="file" id="bkFile" accept=".json,application/json" style="display:none">
 
-<script src="app.js?v=20261222120315" id="appjs"></script>
+<script src="app.js?v=20261222124358" id="appjs"></script>
 </body>
 </html>

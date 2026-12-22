@@ -41,8 +41,8 @@ function migrate(d){
     const book = {id:uid(), subjectId:sub.id, name:'s1〜s48', count:48, prefix:'s', parts:d.parts || {}, target:'',
       cur:Math.min(d.cur || 0, d.rounds.length - 1), rounds:d.rounds.map(r => ({name:r.name, items:r.items || {}}))};
     d.rounds.forEach((r, i) => { if(r.running){ const its = book.rounds[i].items; const it = its[r.running.id] || (its[r.running.id] = {t:0, m:null}); it.t += now - r.running.start; } });
-    book.rounds.forEach(r => Object.entries(r.items).forEach(([q, it]) => {
-      const at = it.at || it.s; if(at && it.t > 0) n.log.push({d:at - it.t, ms:it.t, sub:sub.id, book:book.id, q});
+    book.rounds.forEach((r, i) => Object.entries(r.items).forEach(([q, it]) => {
+      const at = it.at || it.s; if(at && it.t > 0) n.log.push({d:at - it.t, ms:it.t, sub:sub.id, book:book.id, q, r:i});
     }));
     n.subjects.push(sub); n.books.push(book); n.backupAt = d.backupAt || null; n.updatedAt = Date.now();
   }
@@ -58,7 +58,9 @@ const dot = id => `<span class="dot" style="background:${subColor(id)}"></span>`
 // 問題の番号は start〜start+count-1（start がない教材は 1 から）
 const firstNo = b => b.start || 1, lastNo = b => firstNo(b) + b.count - 1;
 const noOf = (b, base) => Number(base.slice(b.prefix.length));
+// noq の教材（問題番号を使わない）は問題が 0 問。合計や割合を出すところは 0 で割らないこと
 function unitIds(b){
+  if(b.noq) return [];
   const out = [], P = b.parts || {};
   for(let i = firstNo(b); i <= lastNo(b); i++){ const base = b.prefix + i, k = P[base] || 1;
     if(k === 1) out.push(base); else for(let j = 1; j <= k; j++) out.push(base + '-' + j); }
@@ -88,22 +90,25 @@ const item = (b, ri, q) => { const its = b.rounds[ri].items; return its[q] || (i
 /* ---------- 計測（同時に動くのは 1 つだけ） ---------- */
 const isRunQ = (b, ri, q) => { const r = db.running; return !!(r && r.type === 'q' && r.book === b.id && r.round === ri && r.q === q); };
 function elapsedQ(b, ri, q){ const it = b.rounds[ri] && b.rounds[ri].items[q]; let t = it ? it.t : 0; if(isRunQ(b, ri, q)) t += Date.now() - db.running.start; return t; }
-function runSub(){ const r = db.running; if(!r) return null; return r.type === 'q' ? (B(r.book) || {}).subjectId : r.sub; }
+function runSub(){ const r = db.running; if(!r) return null; if(r.type === 'q') return (B(r.book) || {}).subjectId;
+  const b = r.book && B(r.book); return b ? b.subjectId : r.sub; }
 function runLabel(){
   const r = db.running; if(!r) return '';
   if(r.type === 'q'){ const b = B(r.book); return b ? `${subName(b.subjectId)}・${b.name} ${lab(r.q, b)}` : ''; }
+  const b = r.book && B(r.book); if(b) return `${subName(b.subjectId)}・${b.name}`;
   return `${subName(r.sub)}（問題なしで勉強）`;
 }
 function stopRun(){
   const r = db.running; if(!r) return;
   const ms = Date.now() - r.start;
   if(r.type === 'q'){ const b = B(r.book);
-    if(b && b.rounds[r.round]){ item(b, r.round, r.q).t += ms; if(ms >= 1000) db.log.push({d:r.start, ms, sub:b.subjectId, book:b.id, q:r.q}); } }
-  else if(ms >= 1000) db.log.push({d:r.start, ms, sub:r.sub});
+    if(b && b.rounds[r.round]){ item(b, r.round, r.q).t += ms; if(ms >= 1000) db.log.push({d:r.start, ms, sub:b.subjectId, book:b.id, q:r.q, r:r.round}); } }
+  else if(ms >= 1000) db.log.push({d:r.start, ms, sub:runSub(), ...(r.book && B(r.book) ? {book:r.book} : {})});
   db.running = null;
 }
 function startQ(b, ri, q){ stopRun(); db.running = {type:'q', book:b.id, round:ri, q, start:Date.now()}; const it = item(b, ri, q); if(!it.s) it.s = Date.now(); }
-function startFree(sub){ stopRun(); db.running = {type:'free', sub, start:Date.now()}; }
+function startFree(sub, book){ stopRun(); db.running = {type:'free', sub, ...(book ? {book} : {}), start:Date.now()}; }
+const isRunBook = b => { const r = db.running; return !!(r && r.type === 'free' && r.book === b.id); };   // 問題を選ばずに、この教材を計測中
 
 /* ---------- 勉強時間の集計 ---------- */
 function studyByDay(){   // {日付: {科目id: ms}}（計測中の分も入れる）
@@ -114,6 +119,30 @@ function studyByDay(){   // {日付: {科目id: ms}}（計測中の分も入れ�
 }
 const sumObj = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
 function rangeTotal(m, from, to, sub){ let t = 0; Object.keys(m).forEach(k => { if(k >= from && k <= to) t += sub ? (m[k][sub] || 0) : sumObj(m[k]); }); return Math.max(0, t); }
+
+// 教材ごとの勉強時間 {教材id: ms}。教材がない・消した教材の分は ''（教材なし）。計測中の分も入れる
+function studyByBook(from, to){
+  const o = {}, add = (ts, book, ms) => { const k = dayKey(ts); if(k < from || k > to) return; const id = book && B(book) ? book : ''; o[id] = (o[id] || 0) + ms; };
+  db.log.forEach(l => add(l.d, l.book, l.ms));
+  if(db.running) add(db.running.start, db.running.book, Date.now() - db.running.start);
+  return o;
+}
+const bookMs = (id, from, to) => Math.max(0, studyByBook(from, to)[id] || 0);
+const fmtHs = ms => ms > 0 && ms < 60000 ? '1分未満' : fmtH(ms);
+// 長い順の行。時間を直した行（fix）で合計がマイナスになった教材は出さない。割合は、出した行の合計に対するもの。教材なしは最後
+function bookRows(from, to){
+  const o = studyByBook(from, to), rows = Object.entries(o).filter(([, ms]) => ms > 0).map(([id, ms]) => ({b:id ? B(id) : null, ms}));
+  rows.sort((x, y) => (x.b ? 0 : 1) - (y.b ? 0 : 1) || y.ms - x.ms);
+  const total = rows.reduce((a, x) => a + x.ms, 0);
+  rows.forEach(x => { const p = Math.round(x.ms / total * 100); x.p = p ? p + '%' : '1%未満'; });
+  return {rows, total, net:sumObj(o)};
+}
+// さいきん使った教材（新しい順）。手で直した行は数えない
+function recentBooks(n){
+  const at = {}; db.log.forEach(l => { if(l.book && !l.fix) at[l.book] = Math.max(at[l.book] || 0, l.d); });
+  if(db.running && db.running.book) at[db.running.book] = Date.now();
+  return db.books.filter(b => at[b.id]).sort((x, y) => at[y.id] - at[x.id]).slice(0, n);
+}
 
 /* ---------- 今週の目標 ---------- */
 // weekGoals = [{from:'月曜の日付', min}]（古い順）。その週から先の目標。変えても、前の週の目標はそのまま残る
@@ -137,7 +166,7 @@ function weekNow(m){   // ホームの「今週の目標」の中身（計測中
 
 /* ---------- 計画（締切までに 1 日何問） ---------- */
 function plan(b){
-  if(!b.target) return null;
+  if(!b.target || b.noq) return null;
   const ids = probs(b, b.rounds[b.cur]), t = today();
   const done = ids.filter(p => p.m).length;
   const doneToday = ids.filter(p => p.m && p.at && dayKey(p.at) === t).length;
@@ -161,6 +190,8 @@ function renderAll(){
   if(bookId) renderBook();
   if(bookId && openQ) renderDetail();
   if(bookId && anaOpen) renderAna();
+  $('#recs').classList.toggle('show', recOpen && tab === 'log');
+  if(recOpen && tab === 'log') renderRecs();
   const rb = $('#runbar'); rb.classList.toggle('show', !!db.running && !bookId && tab !== 'home');
   $('#runLabel').innerHTML = db.running ? dot(runSub()) + esc(runLabel()) : '';
   tick();
@@ -171,7 +202,7 @@ function renderHome(){
   const t = today(), m = studyByDay();
   let h = '<h1 class="ttl">勉強管理</h1>';
   if(db.running){
-    h += `<div class="runcard" data-act="openRun"><div style="min-width:0"><div class="hint">${dot(runSub())}${esc(runLabel())}</div><div class="big" data-live="run"></div>${db.running.type === 'q' ? '<div class="hint go">タップで問題を開く ›</div>' : ''}</div>
+    h += `<div class="runcard" data-act="openRun"><div style="min-width:0"><div class="hint">${dot(runSub())}${esc(runLabel())}</div><div class="big" data-live="run"></div>${db.running.type === 'q' ? '<div class="hint go">タップで問題を開く ›</div>' : B(db.running.book) ? '<div class="hint go">タップで教材を開く ›</div>' : ''}</div>
       <button class="circle start on" data-act="stopRun">ストップ</button></div>`;
   }
   // 試験までの日数
@@ -200,8 +231,8 @@ function renderHome(){
   // 勉強をはじめる
   h += '<h2>問題なしで勉強をはじめる（単語・暗記など）</h2>';
   if(db.subjects.length) h += '<div class="subjbtns">' + db.subjects.map(s => {
-    const on = db.running && db.running.type === 'free' && db.running.sub === s.id;
-    return `<button class="subjbtn" data-act="startFree" data-sub="${s.id}">${dot(s.id)}${esc(s.name)}<span class="pl">${on ? '計測中' : '▶'}</span></button>`; }).join('') + '</div>'
+    const on = db.running && db.running.type === 'free' && !B(db.running.book) && db.running.sub === s.id;
+    return `<button class="subjbtn" data-act="startFree" data-sub="${s.id}">${dot(s.id)}${esc(s.name)}<span class="pl">${on ? '計測中' : '▶'}</span></button>`; }).join('') + '</div>' + recentBtns()
     + '<div class="hint" style="margin:6px 4px">問題集を解くときは「教材」から問題を開いてスタートしてください</div>';
   else h += `<div class="note">まず科目を登録してください<button class="btn wide" data-act="addSubjects">よく使う科目をまとめて登録</button></div>`;
   // 今日の計画
@@ -225,6 +256,13 @@ function renderHome(){
   $('#v-home').innerHTML = h;
 }
 
+// ホーム: さいきん使った教材を、問題を選ばずにすぐはじめるボタン
+function recentBtns(){
+  const bs = recentBooks(4); if(!bs.length) return '';
+  return '<div class="hint" style="margin:12px 4px 6px; font-size:13px">さいきん使った教材</div><div class="bookbtns">' + bs.map(b =>
+    `<button class="subjbtn" data-act="startFree" data-sub="${b.subjectId}" data-book="${b.id}">${dot(b.subjectId)}<span class="nm">${esc(b.name)}</span><span class="pl">${isRunBook(b) ? '計測中' : '▶'}</span></button>`).join('') + '</div>';
+}
+
 /* ---------- 教材の一覧 ---------- */
 function bookSummary(b){
   const ps = probs(b, b.rounds[b.cur]), done = ps.filter(p => p.m);
@@ -232,25 +270,44 @@ function bookSummary(b){
 }
 function renderBooks(){
   let h = '<h1 class="ttl">教材</h1>';
+  const spent = {}; db.log.forEach(l => { if(l.book) spent[l.book] = (spent[l.book] || 0) + l.ms; });
   if(!db.subjects.length) h += `<div class="note">まず科目を登録してください<button class="btn wide" data-act="addSubjects">よく使う科目をまとめて登録</button></div>`;
   const groups = db.subjects.map(s => ({id:s.id, books:db.books.filter(b => b.subjectId === s.id)}));
   const orphan = db.books.filter(b => !S(b.subjectId)); if(orphan.length) groups.push({id:null, books:orphan});
   groups.forEach(g => {
     h += `<h2>${g.id ? dot(g.id) + esc(subName(g.id)) : '科目なし'}</h2>`;
     if(!g.books.length){ h += '<div class="hint" style="margin:0 4px">まだ教材がありません</div>'; return; }
-    h += g.books.map(b => { const s = bookSummary(b), p = Math.round(s.done / s.n * 100);
-      return `<div class="book" data-act="openBook" data-id="${b.id}"><div class="n">${esc(b.name)}</div>
-        <div class="meter${s.done === s.n ? ' done' : ''}"><i style="width:${p}%"></i></div>
-        <div class="s">${esc(b.rounds[b.cur].name)} ${s.done}/${s.n} 問 ・ 正答率 ${pct(s.o, s.done)}${b.target ? ' ・ 締切 ' + md(b.target) : ''}</div></div>`; }).join('');
+    h += g.books.map(b => { const row = x => `<div class="book bookrow" data-act="openBook" data-id="${esc(b.id)}">${coverHtml(b)}<div class="bmain"><div class="n">${esc(b.name)}</div>${x}</div></div>`;
+      if(b.noq) return row(`<div class="s">勉強した時間 ${fmtH(spent[b.id] || 0)}</div>`);   // 問題番号を使わない教材は、時間だけ
+      const s = bookSummary(b), p = s.n ? Math.round(s.done / s.n * 100) : 0;
+      return row(`<div class="meter${s.n && s.done === s.n ? ' done' : ''}"><i style="width:${p}%"></i></div>
+        <div class="s">${esc(b.rounds[b.cur].name)} ${s.done}/${s.n} 問 ・ 正答率 ${pct(s.o, s.done)}${b.target ? ' ・ 締切 ' + md(b.target) : ''}</div>`); }).join('');
   });
   if(db.subjects.length) h += '<button class="btn wide primary" data-act="addBook">＋ 教材を追加</button>';
   $('#v-books').innerHTML = h;
 }
 
 /* ---------- 教材の中（問題一覧） ---------- */
+// 問題番号を使わない教材の画面: 勉強時間と、大きなスタート / ストップ
+function noqBody(b){
+  const t = today(), on = isRunBook(b), r = db.running, card = (k, from) => `<div class="card"><div class="k">${k}</div><div class="v" data-live="book" data-from="${from}">${fmtHs(bookMs(b.id, from, t))}</div></div>`;
+  return `${b.cover ? `<div class="noqcv">${coverHtml(b, 'lg')}</div>` : ''}<div class="dsub">${dot(b.subjectId)}${esc(S(b.subjectId) ? subName(b.subjectId) : '科目なし')}</div>
+    <div class="cards" style="margin-top:12px">${card('今週の勉強時間', weekStart(t))}${card('これまでの勉強時間', '0000')}</div>
+    <div class="watch${on ? ' on' : ''}"${on ? ' data-live="run"' : ''}>${on ? fmt(Date.now() - r.start) : '0:00'}</div>
+    <div class="ctrl"><button class="circle start noqgo${on ? ' on' : ''}" data-act="startFree" data-sub="${b.subjectId}" data-book="${b.id}">${on ? 'ストップ' : 'スタート'}</button></div>
+    <div class="hint" style="text-align:center">${on ? 'ストップを押すと、時間が記録に入ります' : r ? `今は「${esc(runLabel())}」を計測中です。<br>スタートすると、そちらは止まります` : 'スタートを押すと、時間をはかりはじめます'}</div>`;
+}
+// ふつうの教材: 一覧の上に、教材ぜんぶの勉強時間と、問題を選ばずにはかるボタン
+function bookTimeBar(b){
+  const t = today(), on = isRunBook(b), v = from => `<b data-live="book" data-from="${from}">${fmtHs(bookMs(b.id, from, t))}</b>`;
+  return `<div class="btime"><div><div class="hint">この教材の勉強時間</div><div><span>${v('0000')}</span> <span class="hint">今週 ${v(weekStart(t))}</span></div></div>
+    <button class="btn sm${on ? ' stop' : ''}" data-act="startFree" data-sub="${b.subjectId}" data-book="${b.id}">${on ? `ストップ <span data-live="run">${fmt(Date.now() - db.running.start)}</span>` : '▶ 時間だけはかる'}</button></div>`;
+}
 function renderBook(){
   const b = B(bookId), ri = b.cur, R = b.rounds[ri], ids = unitIds(b);
   $('#bTitle').textContent = b.name;
+  $('#book').classList.toggle('noq', !!b.noq);   // 問題のための操作（回・区切り・印の数・分析など）を隠す
+  if(b.noq){ $('#bList').innerHTML = noqBody(b); return; }
   const sel = $('#round');
   sel.innerHTML = b.rounds.map((r, i) => `<option value="${i}">${esc(r.name)}</option>`).join(''); sel.value = ri;
   const c = {o:0, x:0, t:0, none:0}; let total = 0;
@@ -271,7 +328,7 @@ function renderBook(){
     return `<div class="sec" data-act="editSec" data-id="${x.id}"><div class="n">${esc(x.name)} <span>${x.ls != null ? `${esc(x.lp || '')}${x.ls}〜${esc(x.lp || '')}${x.ls + x.to - x.from}（${esc(b.prefix)}${x.from}〜${x.to}）` : `${esc(b.prefix)}${x.from}〜${x.to}`}</span></div>
       <div class="s">${d}/${sq.length}問${d ? ' ・ 正答率 ' + Math.round(o/d*100) + '%' : ''}${t ? ' ・ ' + fmt(t) : ''}</div></div>`; };
   let lastSec;
-  $('#bList').innerHTML = '<div class="grid">' + groups.filter(g => { if(!filter) return true;
+  $('#bList').innerHTML = bookTimeBar(b) + '<div class="grid">' + groups.filter(g => { if(!filter) return true;
       return filter === 'none' ? !pm[g.base] : pm[g.base] === filter; })
     .map(g => {
       const x = secOf(g.base); let head = '';
@@ -370,6 +427,23 @@ function renderAna(){
 
 /* ---------- 記録（勉強時間） ---------- */
 let chartDays = 14, chartSel = null, weeksShown = 8;
+let bookSpan = 'month', bookAll = false;   // 教材ごとの勉強時間: 期間と、全部出すか
+const BOOK_ROWS = 10;
+function bookTimeSection(){
+  const t = today(), SP = {week:['今週', weekStart(t)], month:['今月', t.slice(0, 8) + '01'], all:['これまで', '0000']};
+  const {rows, total, net} = bookRows(SP[bookSpan][1], t), max = Math.max(...rows.map(x => x.ms));
+  let h = '<h2 class="bth">教材ごとの勉強時間<span>' + Object.entries(SP).map(([k, [n]]) =>
+    `<button class="btn sm${bookSpan === k ? ' primary' : ''}" data-act="bookSpan" data-k="${k}">${n}</button>`).join('') + '</span></h2>';
+  if(!rows.length) return h + `<div class="note empty">${SP[bookSpan][0]}の勉強の記録は、まだありません</div>`;
+  const books = rows.filter(x => x.b), show = bookAll ? books : books.slice(0, BOOK_ROWS), none = rows.filter(x => !x.b);
+  h += `<div class="rows btimes"><div class="bt sum"><span>合計</span><b>${fmtHs(total)}</b></div>` + show.concat(none).map(({b, ms, p}) =>
+    `<div class="bt"${b ? ` data-act="openBook" data-id="${b.id}"` : ''}><div class="l"><span class="n">${dot(b ? b.subjectId : null)}${b ? esc(b.name) : '教材なし'}${b && S(b.subjectId) ? `<small>${esc(subName(b.subjectId))}</small>` : ''}</span><span class="tm">${fmtHs(ms)}</span><b>${p}</b></div>
+      <div class="bar" style="width:${(ms / max * 100).toFixed(1)}%; background:${b ? subColor(b.subjectId) : 'var(--c8)'}"></div></div>`).join('') + '</div>';
+  if(books.length > BOOK_ROWS) h += `<button class="btn wide" data-act="moreBooks">${bookAll ? '上の ' + BOOK_ROWS + ' 冊だけにする' : `ほかの教材も見る（あと ${books.length - BOOK_ROWS} 冊）`}</button>`;
+  if(none.length) h += '<div class="hint" style="margin:6px 4px">「教材なし」は、教材を選ばずに勉強した時間と、削除した教材の時間です</div>';
+  if(total - net >= 60000) h += '<div class="hint" style="margin:6px 4px">問題の時間をあとで減らした分があるので、合計は上の数字と少しちがいます</div>';
+  return h;
+}
 function renderLog(){
   const m = studyByDay(), t = today(), ws = weekStart(t), ms = t.slice(0, 8) + '01';
   let h = '<h1 class="ttl">勉強時間の記録</h1><div class="cards">';
@@ -386,6 +460,7 @@ function renderLog(){
   h += '<div class="chart">' + chartSvg(m, keys, subs, other) + `<div class="tip" id="tip">${tipText(m, chartSel && keys.includes(chartSel) ? chartSel : t)}</div>`;
   if(subs.length + (other ? 1 : 0) >= 2) h += '<div class="legend">' + subs.map(s => `<span>${dot(s.id)}${esc(s.name)}</span>`).join('') + (other ? `<span>${dot(null)}その他</span>` : '') + '</div>';
   h += '</div><div class="hint" style="margin:4px">棒をタップすると、その日の内訳が出ます</div>';
+  h += bookTimeSection();
   // 週ごとの目標と結果（新しい順）
   const first = Object.keys(m).filter(k => sumObj(m[k]) > 0).sort()[0];
   if(first){
@@ -404,11 +479,12 @@ function renderLog(){
     db.subjects.forEach(s => h += `<tr><td>${dot(s.id)}${esc(s.name)}</td><td>${fmtH(rangeTotal(m, t, t, s.id))}</td><td>${fmtH(rangeTotal(m, ws, t, s.id))}</td><td>${fmtH(rangeTotal(m, ms, t, s.id))}</td><td>${fmtH(rangeTotal(m, '0000', t, s.id))}</td></tr>`);
     h += '</table>';
   }
-  // 日別（表）
+  // 日別（表）。日をタップすると、その日の記録を 1 件ずつ見る
   const dk = Object.keys(m).filter(k => sumObj(m[k]) > 0).sort().reverse();
   h += '<h2>日別</h2>';
-  h += dk.length ? '<table><tr><th>日付</th><th>合計</th><th style="text-align:left">内訳</th></tr>' + dk.map(k =>
-    `<tr><td>${dayLabel(k)}</td><td>${fmtH(sumObj(m[k]))}</td><td class="wrap">${Object.entries(m[k]).filter(([, v]) => v >= 60000).map(([id, v]) => esc(subName(id)) + ' ' + fmtH(v)).join('、')}</td></tr>`).join('') + '</table>'
+  if(db.log.length) h += '<button class="btn wide" style="margin:0 0 8px" data-act="openRecs">1件ずつの記録を見る（直す・消す）</button>';
+  h += dk.length ? '<table class="days"><tr><th>日付</th><th>合計</th><th style="text-align:left">内訳</th><th></th></tr>' + dk.map(k =>
+    `<tr data-act="openRecs" data-k="${k}"><td>${dayLabel(k)}</td><td>${fmtH(sumObj(m[k]))}</td><td class="wrap">${Object.entries(m[k]).filter(([, v]) => v >= 60000).map(([id, v]) => esc(subName(id)) + ' ' + fmtH(v)).join('、')}</td><td class="go">›</td></tr>`).join('') + '</table>'
     : '<div class="note empty">まだ記録がありません</div>';
   h += '<button class="btn wide" data-act="addManual">＋ 勉強時間を手で追加</button>';
   h += '<div class="hint" style="margin:8px 4px">問題のストップウォッチと「問題なしで勉強」の時間が、ここに自動で入ります</div>';
@@ -448,6 +524,94 @@ function tipText(m, k){
   const parts = Object.entries(d).filter(([, v]) => v >= 60000).map(([id, v]) => `${dot(S(id) ? id : null)}${esc(subName(id))} ${fmtH(v)}`);
   return `<b>${dayLabel(k)}　合計 ${fmtH(tot)}</b><br>${parts.length ? parts.join('　') : '<span class="hint">勉強の記録はありません</span>'}`;
 }
+
+/* ---------- 1件ずつの記録（log の行を見る・直す・消す） ---------- */
+const REC_PAGE = 100;
+let recOpen = false, recTop = null, recN = REC_PAGE, recSig = null, recUndo = null, recUndoT;   // recTop = いちばん上に出す日（null なら最新）
+const hhmm = ts => { const d = new Date(ts); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+function fmtS(ms){ const s = Math.floor(Math.abs(ms) / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  return (h ? `${h}時間` : '') + (h || m ? `${m}分` : '') + (s % 60 || s < 60 ? `${s % 60}秒` : ''); }
+const recNoTime = l => !!(l.manual && !l.hm);      // 時刻を入れていない手入力（d は仮に昼の 12 時）
+const recBook = l => B(l.book) || null;             // 削除した教材は「教材なし」と同じ
+function recName(l){ const b = recBook(l); return b ? b.name + (l.q ? ' ' + lab(l.q, b) : '') : subName(l.sub); }
+function recDays(){   // 新しい順に、日ごとにまとめる [{k, ms, rows:[{l, i}]}]
+  const out = [];
+  db.log.map((l, i) => ({l, i})).sort((a, b) => b.l.d - a.l.d || b.i - a.i).forEach(x => { const k = dayKey(x.l.d), g = out[out.length - 1];
+    if(g && g.k === k){ g.rows.push(x); g.ms += x.l.ms; } else out.push({k, ms:x.l.ms, rows:[x]}); });
+  return out;
+}
+const recStart = days => { if(!recTop) return 0; const i = days.findIndex(g => g.k <= recTop); return i < 0 ? Math.max(0, days.length - 1) : i; };
+function recRow({l, i}){
+  const b = recBook(l), t = l.fix ? '時間の直し' : recNoTime(l) ? '手入力' : `${hhmm(l.d)}–${hhmm(l.d + l.ms)}`;
+  return `<div class="rec${l.fix ? ' fix' : ''}" data-act="editRec" data-i="${i}"><div class="tm">${t}</div>
+    <div class="nm"><div>${dot(l.sub)}${esc(b ? b.name : subName(l.sub))}</div>${b && l.q ? `<div class="q">${esc(lab(l.q, b))}</div>` : ''}</div>
+    <div class="ms">${l.fix ? (l.ms < 0 ? '−' : '＋') : ''}${fmtS(l.ms)}</div></div>`;
+}
+function renderRecs(){
+  // 中身が変わっていなければ作り直さない（長い一覧なので）。作り直すときもスクロールの位置は残す
+  const sig = [db.updatedAt, db.log.length, recTop, recN, db.running ? 1 : 0, today()].join('|'); if(sig === recSig) return; recSig = sig;
+  const L = $('#recs'), y = L.scrollTop, days = recDays(), a = recStart(days), yr = today().slice(0, 4);
+  let z = a, n = 0; while(z < days.length && n < recN) n += days[z++].rows.length;     // 日の途中では切らない
+  const rest = days.slice(z).reduce((s, g) => s + g.rows.length, 0);
+  let h = db.running ? '<div class="hint" style="margin:0 4px 6px">計測中の分は、ストップするとここに入ります</div>' : '';
+  if(a) h += '<button class="btn wide" style="margin:0" data-act="newerRecs">もっと新しい記録を見る</button>';
+  h += days.slice(a, z).map(g => `<div class="recday" data-k="${g.k}"><b>${g.k.slice(0, 4) !== yr ? g.k.slice(0, 4) + '/' : ''}${dayLabel(g.k)}</b><span>合計 ${fmtH(g.ms)}</span></div><div class="rows">${g.rows.map(recRow).join('')}</div>`).join('')
+    || '<div class="note empty">まだ記録がありません</div>';
+  if(rest) h += `<button class="btn wide" style="margin-top:14px" data-act="olderRecs">もっと見る（残り ${rest} 件）</button>`;
+  $('#recList').innerHTML = h; L.scrollTop = y;
+}
+/* 問題の記録と、問題の時間 items[q].t をそろえる */
+// この行の時間が入っている問題。回や小問が消えた・どの回か分からないときは null
+function recItem(l){
+  const b = recBook(l); if(!b || !l.q) return null;
+  const R = b.rounds[l.r == null ? (b.rounds.length === 1 ? 0 : -1) : l.r]; if(!R) return null;
+  const [base, p] = l.q.split('-'), k = (b.parts || {})[base] || 1;      // あとから小問に分けた・戻したときは (1) が引き継いでいる
+  if(Number(p || 1) > k) return null;
+  return R.items[k > 1 ? `${base}-${p || 1}` : base] || null;
+}
+// この行よりあとに、問題の時間を 0 に戻していれば、その「直し」の行
+const recReset = (l, it) => db.log.slice(db.log.indexOf(l) + 1).find(f => f.zero && recItem(f) === it);
+// 行の時間が diff 変わる（消すときは -ms）前に呼ぶ。直しの行は増やさない
+function recShift(l, diff){
+  const it = recItem(l); if(!it || !diff) return;
+  const z = recReset(l, it), gone = new Set(); let over;      // over = 引きすぎた分
+  if(z){ z.ms -= diff; over = Math.max(0, z.ms); if(z.ms > -1000) gone.add(z); }     // もう 0 に戻した時間。今の問題の時間は変えず、引いた分だけ戻す
+  else { over = Math.max(0, -(it.t + diff)); it.t = Math.max(0, it.t + diff); }
+  // 手で減らした分より多く引かないように、マイナスの直しを小さくする（合計がマイナスにならないように）
+  for(let i = db.log.length - 1; i >= 0 && over > 0; i--){ const f = db.log[i]; if(!f.fix || f.ms >= 0 || gone.has(f) || recItem(f) !== it) continue;
+    const x = Math.min(over, -f.ms); f.ms += x; over -= x; if(f.ms > -1000) gone.add(f); }
+  if(gone.size) db.log = db.log.filter(f => !gone.has(f));
+}
+// 回の記録を消す・回を削除する前に呼ぶ。その回の行を問題の時間から切りはなし（r:-1）、うしろの回の番号をつめる
+function cutRound(b, ri, del){
+  const one = b.rounds.length === 1;
+  db.log.forEach(l => { if(l.book !== b.id || !l.q) return;
+    if(l.r === ri || (l.r == null && (one || del))) l.r = -1; else if(del && l.r > ri) l.r--; });
+}
+// 日付・時刻・長さを確かめる。だめなら toast を出して null。time が空なら昼の 12 時（時刻なし）
+function recWhen(date, time, ms, noTimeOk){
+  const ng = s => { toast(s); return null; };
+  if(!date || date < '2000-01-01') return ng('日付を入れてください');
+  if(date > today()) return ng('先の日付は入れられません');
+  if(!time && !noTimeOk) return ng('始めた時刻を入れてください');
+  if(!(ms > 0)) return ng('勉強した時間を入れてください');
+  if(ms > 864e5) return ng('勉強した時間は 24時間までです');
+  if(!time) return {d:kd(date).getTime() + 12 * 3.6e6, ms};
+  const d = new Date(`${date}T${time}`).getTime();
+  if(d > Date.now()) return ng('始めた時刻が、今より先になっています');
+  if(d + ms > Date.now()) return ng('終わりの時刻が、今より先になっています');
+  return {d, ms, hm:1};
+}
+const bookOptions = sub => [{value:'', label:'教材なし'}].concat(db.books.filter(b => b.subjectId === sub).map(b => ({value:b.id, label:b.name})));
+// form() を出した直後に呼ぶ: 科目（si 番目）を変えたら、教材（bi 番目）の選択肢も変える
+function linkBooks(si, bi){ const s = $(`#form [data-i="${si}"]`), k = $(`#form [data-i="${bi}"]`);
+  s.addEventListener('change', () => { k.innerHTML = bookOptions(s.value).map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join(''); }); }
+// form() の欄を横に並べる（最初の欄があった所に置く）
+function formRow(...is){ const ls = is.map(i => $(`#form [data-i="${i}"]`).closest('label')), w = document.createElement('div'); w.className = 'frow'; ls[0].before(w); w.append(...ls); }
+function showUndo(prev, msg){   // 消した直後だけ「元に戻す」を出す。そのあと何か変わっていたら戻さない
+  recUndo = {prev, at:db.updatedAt}; $('#undo span').textContent = msg; $('#undo').classList.add('show');
+  clearTimeout(recUndoT); recUndoT = setTimeout(hideUndo, 8000); }
+function hideUndo(){ recUndo = null; clearTimeout(recUndoT); $('#undo').classList.remove('show'); }
 
 /* ---------- 設定 ---------- */
 function renderSet(){
@@ -503,6 +667,7 @@ function form(title, fields, opts = {}){
       : `<input data-i="${i}" type="${f.type === 'number' ? 'text' : f.type || 'text'}" value="${esc(f.value ?? '')}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}${f.type === 'number' ? ' inputmode="numeric" autocomplete="off"' : ''}${f.type === 'password' ? ' autocomplete="off"' : ''}>`)
       + (f.hint ? `<small>${esc(f.hint)}</small>` : '') + '</label>').join('');
     const del = L.querySelector('.fdel'); del.style.display = opts.del ? '' : 'none'; del.textContent = opts.del || '';
+    if(opts.init) opts.init(box);   // 入力欄のほかの部品（表紙など）を足す
     L.classList.add('show');
     const done = v => { L.classList.remove('show'); L.onclick = null; res(v); };
     L.onclick = e => {
@@ -520,6 +685,177 @@ function form(title, fields, opts = {}){
 const subjectOptions = () => db.subjects.map(s => ({value:s.id, label:s.name}));
 function nextSlot(){ const used = new Set(db.subjects.map(s => s.slot)); for(let i = 0; i < 8; i++) if(!used.has(i)) return i; return 8; }
 
+/* ---------- 表紙と、教材の検索 ---------- */
+// 表紙は URL だけを持つ（画像は db に入れない）。https だけを使い、http は https でも出せると分かっている所だけ直す
+function coverUrl(u){
+  try{ const x = new URL(String(u || ''));
+    if(x.protocol === 'http:' && /^(books\.google\.com|cover\.openbd\.jp|[\w-]+\.mzstatic\.com)$/.test(x.hostname)) x.protocol = 'https:';
+    return x.protocol === 'https:' && !x.username && x.href.length <= 600 ? x.href : '';
+  }catch(e){ return ''; }
+}
+const badCovers = new Set();   // 出せなかった画像（描き直すたびに読みに行かない）
+// 教材の表紙。大きさは CSS で決まっているので、読み込みの前後で画面がずれない。cls で大きさを変えられる（例: 'lg'）
+function coverHtml(b, cls){ const u = coverUrl(b && b.cover);
+  return `<span class="cover${cls ? ' ' + esc(cls) : ''}" aria-hidden="true">${u && !badCovers.has(u) ? `<img src="${esc(u)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ''}</span>`; }
+function dropCover(img){ badCovers.add(img.src); img.remove(); }
+// load / error は上に伝わらないので、capture で受ける
+document.addEventListener('error', e => { if(e.target.matches && e.target.matches('.cover img')) dropCover(e.target); }, true);
+document.addEventListener('load', e => { const i = e.target; if(!i.matches || !i.matches('.cover img')) return;
+  if(noCoverImg(i)) dropCover(i); else i.parentNode.classList.add('on'); }, true);
+window.addEventListener('online', () => badCovers.clear());
+// Google ブックスは表紙がなくても「画像なし」の絵を返す。zoom=5 だと本物は幅 128、「画像なし」は 57 か 80 なので、幅で見分ける
+const googleCover = isbn => `https://books.google.com/books/content?vid=ISBN${isbn}&printsec=frontcover&img=1&zoom=5`;
+const noCoverImg = i => new URL(i.src).hostname === 'books.google.com' && i.naturalWidth < 100;
+
+const nfkc = s => String(s ?? '').normalize('NFKC');
+// ISBN なら 13 桁にして返す。ISBN の形なのに数字がまちがっていれば ''、ISBN でなければ null
+function toIsbn(t){
+  const s = nfkc(t).replace(/^\s*ISBN(-1[03])?\s*:?/i, '').replace(/[\s\-‐‑–—―−ー]/g, '').toUpperCase();
+  if(!/^(\d{13}|\d{9}[\dX])$/.test(s)) return null;
+  const c13 = d => (10 - [...d].reduce((a, c, i) => a + c * (i % 2 ? 3 : 1), 0) % 10) % 10;
+  if(s.length === 13) return /^97[89]/.test(s) && c13(s.slice(0, 12)) === Number(s[12]) ? s : '';
+  if([...s].reduce((a, c, i) => a + (c === 'X' ? 10 : Number(c)) * (10 - i), 0) % 11) return '';
+  const d = '978' + s.slice(0, 9); return d + c13(d);
+}
+const flat = s => nfkc(s).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const cleanAuthor = s => nfkc(s).replace(/^([^\x00-\x7f]{1,2}),\s*(?=[^\x00-\x7f,]+$)/, '$1')   // 「霜, 康司」→「霜康司」
+  .replace(/\s*(共?[著編]|編著|監修|著・文・その他)$/, '').trim();
+
+/* 検索する所（どれもキーがいらず、ブラウザから直接読める）
+   - Apple Books: 速くて表紙もある。電子書籍がある本だけ。関係のない本も返すので、名前に言葉が入っているものだけ残す
+   - 国立国会図書館サーチ: ほとんどの本がある。1 分近くかかることや、混んでいて 429 になることがある
+   - openBD: ISBN だけ。速い。見つからなければ国会図書館でさがす */
+const SEARCH = {fast:10000, ndl:60000, retry:3000};   // 待つ時間（ms）
+async function getApi(url, ms, signal, type){
+  const c = new AbortController(), stop = () => c.abort(); let late = false;
+  if(signal.aborted) c.abort(); signal.addEventListener('abort', stop);
+  const t = setTimeout(() => { late = true; c.abort(); }, ms);
+  try{
+    const r = await fetch(url, {signal:c.signal, credentials:'omit', referrerPolicy:'no-referrer'});
+    if(!r.ok) throw {why:r.status === 429 || r.status === 403 ? 'busy' : 'down'};
+    return await r[type]();
+  }catch(e){ throw {why:late ? 'slow' : e.why || (navigator.onLine === false ? 'offline' : 'down')}; }
+  finally{ clearTimeout(t); signal.removeEventListener('abort', stop); }
+}
+async function searchApple(q, signal){
+  const d = await getApi('https://itunes.apple.com/search?country=JP&media=ebook&entity=ebook&limit=25&term=' + encodeURIComponent(q), SEARCH.fast, signal, 'json');
+  const words = nfkc(q).split(/\s+/).map(flat).filter(Boolean);
+  return (Array.isArray(d && d.results) ? d.results : []).filter(x => x && x.trackName && words.every(w => flat(x.trackName + (x.artistName || '')).includes(w)))
+    .map(x => ({title:String(x.trackName), author:String(x.artistName || ''), pub:'', isbn:'', cover:coverUrl(String(x.artworkUrl100 || '').replace(/\/100x100bb\./, '/200x200bb.'))}));
+}
+async function searchOpenBD(isbn, signal){
+  const d = await getApi('https://api.openbd.jp/v1/get?isbn=' + isbn, SEARCH.fast, signal, 'json');
+  return (Array.isArray(d) ? d : []).filter(x => x && x.summary && x.summary.title).map(({summary:s}) =>
+    ({title:[s.title, s.volume].filter(Boolean).join(' '), author:cleanAuthor(s.author), pub:String(s.publisher || ''), isbn, cover:coverUrl(s.cover) || googleCover(isbn)}));
+}
+async function searchNdl(param, signal){
+  const url = 'https://ndlsearch.ndl.go.jp/api/opensearch?mediatype=books&cnt=30&' + new URLSearchParams(param);
+  let text;
+  try{ text = await getApi(url, SEARCH.ndl, signal, 'text'); }
+  catch(e){ if(e.why !== 'busy') throw e;      // 混んでいるときは、少し待ってもう 1 回だけ
+    await new Promise(r => setTimeout(r, SEARCH.retry)); text = await getApi(url, SEARCH.ndl, signal, 'text'); }
+  const doc = new DOMParser().parseFromString(text, 'text/xml'); if(doc.querySelector('parsererror') || !doc.querySelector('channel')) throw {why:'down'};
+  const words = nfkc(param.title || '').split(/\s+/).map(flat).filter(Boolean);
+  const list = [...doc.getElementsByTagName('item')].map(it => {
+    const all = n => [...it.getElementsByTagName(n)], one = n => all(n).length ? all(n)[0].textContent.trim() : '';
+    const id = all('dc:identifier').find(x => /ISBN/.test(x.getAttribute('xsi:type') || '') && toIsbn(x.textContent)), isbn = id ? toIsbn(id.textContent) : '';
+    const more = [one('dcndl:volume'), one('dcndl:edition')].filter(Boolean).map(x => ' ' + x).join(''), t = one('title');
+    return {title:t + more, name:t.split(/\s+:\s+/)[0] + more, author:cleanAuthor(one('dc:creator') || one('author')), pub:nfkc(one('dc:publisher')), year:(one('dc:date').match(/\d{4}/) || [''])[0], isbn, cover:isbn ? googleCover(isbn) : ''};
+  }).filter(x => x.title.trim());
+  // 読みがなでも見つかるので外さずに、名前に言葉が入っているもの → 新しいもの の順に出す
+  const hit = x => words.every(w => flat(x.title).includes(w)) ? 0 : 1;
+  return list.sort((a, b) => hit(a) - hit(b) || Number(b.year) - Number(a.year));
+}
+const WHY = {offline:'インターネットにつながっていません', busy:'検索が混みあっています。少し待ってからもう一度ためしてください', slow:'返事に時間がかかりすぎたので、やめました', down:'検索のサイトにつながりませんでした'};
+
+// box の中に検索の画面を作る。本をタップすると onPick({title, name, author, isbn, cover})。返り値は、検索をやめる関数
+function bookSearch(box, q0, onPick){
+  box.innerHTML = `<div class="sbar"><input type="text" class="sq" placeholder="教材の名前 か ISBN" enterkeyhint="search" autocomplete="off" value="${esc(q0 || '')}"><button type="button" class="btn primary sgo">検索</button></div>
+    <div class="smsg hint" role="status"></div><div class="sres"></div>`;
+  const inp = box.querySelector('.sq'), msg = box.querySelector('.smsg'), out = box.querySelector('.sres');
+  let ctl = null, list = [];
+  const add = xs => { const key = x => flat(x.title) + '/' + flat(x.author);
+    xs.forEach(x => { if(list.length >= 40 || list.some(y => (x.isbn && x.isbn === y.isbn) || (key(x) === key(y) && !(x.isbn && y.isbn)))) return;
+      out.insertAdjacentHTML('beforeend', `<button type="button" class="sitem" data-n="${list.length}">${coverHtml(x)}<span class="bmain"><b>${esc(x.title)}</b><span>${esc([x.author, x.pub, x.year].filter(Boolean).join(' ・ '))}</span></span></button>`);
+      list.push(x); }); };
+  async function go(){
+    const q = nfkc(inp.value).trim(), isbn = toIsbn(q);
+    if(ctl) ctl.abort(); ctl = null; list = []; out.innerHTML = '';
+    if(!q){ msg.textContent = '教材の名前か ISBN を入れてください'; return; }
+    if(isbn === ''){ msg.textContent = 'ISBN の数字がまちがっているようです。もう一度たしかめてください'; return; }
+    if(navigator.onLine === false){ msg.textContent = WHY.offline + '。「自分で入力」は使えます'; return; }
+    inp.blur();
+    const me = ctl = new AbortController(), sg = me.signal, errs = []; let left = 0;
+    const show = () => { if(me !== ctl) return;
+      const n = list.length ? `${list.length} 件見つかりました。` : '';
+      if(left) msg.textContent = n + (n ? 'ほかの本もさがしています…' : 'さがしています…') + '（1 分くらいかかることがあります）';
+      else if(errs.length) msg.textContent = n + (n ? 'ただし、一部の検索ができませんでした（' + WHY[errs[0]] + '）' : WHY[errs[0]] + '。「自分で入力」は使えます');
+      else if(!n) msg.textContent = isbn ? 'この ISBN の本は見つかりませんでした。教材の名前でためしてください' : '見つかりませんでした。言葉を短くするか、本の裏の ISBN でためしてください';
+      else msg.textContent = n + (!isbn && list.length < 5 && /[ァ-ヶー]{4}/.test(q) ? 'ほしい本がないときは、英語の書き方でもためしてください（例: Focus Gold）' : ''); };
+    // 前の検索の返事があとから来ても、me !== ctl なので捨てる
+    const run = p => { left++; return p.then(xs => { if(me === ctl) add(xs); return xs; }, e => { errs.push(WHY[e && e.why] ? e.why : 'down'); return []; }).then(xs => { left--; show(); return xs; }); };
+    if(isbn) run(searchOpenBD(isbn, sg).catch(() => []).then(xs => xs.length ? xs : searchNdl({isbn}, sg)));
+    else { run(searchApple(q, sg)); run(searchNdl({title:q}, sg)); }
+    show();
+  }
+  box.querySelector('.sgo').onclick = go;
+  inp.onkeydown = e => { if(e.key === 'Enter' && !e.isComposing && e.keyCode !== 229){ e.preventDefault(); go(); } };
+  out.onclick = e => { const el = e.target.closest('.sitem'); if(!el) return; const x = list[el.dataset.n];
+    onPick({...x, name:x.name || x.title, cover:badCovers.has(x.cover) ? '' : x.cover}); };
+  return () => { if(ctl) ctl.abort(); ctl = null; };
+}
+
+// 問題ごとの記録（○×△・時間・メモ・小問）があるか。あるときは「番号を使わない」に変えられない
+const hasQRecords = b => b.rounds.some(r => Object.values(r.items || {}).some(it => it && (it.m || it.t || it.s))) || Object.keys(b.memo || {}).length > 0
+  || Object.keys(b.parts || {}).length > 0 || db.log.some(l => l.book === b.id && l.q) || !!(db.running && db.running.type === 'q' && db.running.book === b.id);
+
+// 教材を追加・教材の設定で使うフォーム。b があれば設定、なければ追加（pick = 検索で選んだ本）。
+// 返り値は form() と同じ値に、noq / cover / author / isbn を足したもの
+async function bookForm(b, pick){
+  const st = {noq:!!(b && b.noq), cover:'', author:'', isbn:''}, src = b || pick || {}; ['cover', 'author', 'isbn'].forEach(k => st[k] = src[k] || '');
+  const num = b && !b.noq, lock = !!(num && hasQRecords(b)); let stop = null;
+  const v = await form(b ? '教材の設定' : '教材を追加', [
+    {key:'sub', label:'科目', type:'select', options:subjectOptions(), value:b ? b.subjectId : db.subjects[0].id},
+    {key:'name', label:'教材の名前', placeholder:'例: 青チャート 数IA', value:b ? b.name : pick ? pick.name : ''},
+    {key:'from', label:'最初の問題の番号', type:'number', value:num ? firstNo(b) : 1},
+    {key:'to', label:'最後の問題の番号', type:'number', value:num ? lastNo(b) : 48, hint:num ? '範囲をせまくしても、記録は消えずに見えなくなるだけです' : '例: 例題124〜例題266 なら、124 と 266'},
+    num ? {key:'prefix', label:'番号の前に付ける文字', value:b.prefix, hint:'変えると、今までの記録とつながらなくなるので注意'}
+      : {key:'prefix', label:'番号の前に付ける文字（なくてもOK）', value:'', placeholder:'例: 例題 → 例題124, 例題125, …', hint:'(1)(2) の小問は、あとで問題ごとに分けられます。章などの区切りは、教材を開いた画面のいちばん下で作れます'},
+    num ? {key:'target', label:'締切（この日までに今の回を1周する）', type:'date', value:b.target || ''}
+      : {key:'target', label:'締切（この日までに1周する）', type:'date', value:'', hint:'入れると、ホームに「今日やる問題数」が出ます。あとで決めてもOK'}],
+    {del:b ? 'この教材を削除' : '', check:v => st.noq ? !!v.name || (toast('教材の名前を入れてください'), false) : bookCheck(v),
+     init(box){
+      const label = i => box.querySelector(`[data-i="${i}"]`).closest('label');
+      const cv = document.createElement('div'); cv.className = 'cvbox'; box.prepend(cv);
+      const mode = document.createElement('div'); mode.className = 'qmode'; label(2).before(mode);
+      const drawCover = () => { if(stop) stop(); stop = null;
+        cv.innerHTML = `<div class="cvrow">${coverHtml(st, 'lg')}<div class="bmain">${st.author ? `<div class="hint">${esc(st.author)}</div>` : ''}<button type="button" class="btn sm" data-c="find">${st.cover ? '表紙を変える' : '表紙をさがす'}</button>${st.cover ? ' <button type="button" class="btn sm" data-c="off">表紙を外す</button>' : ''}</div></div><div class="cvfind"></div>`; };
+      const drawMode = () => {
+        mode.innerHTML = `<div class="ql">問題の管理</div><div class="qbtns"><button type="button" class="btn" data-n="" aria-pressed="${!st.noq}">問題番号を使う</button><button type="button" class="btn" data-n="1" aria-pressed="${st.noq}">番号を使わない</button></div>
+          <div class="hint">${lock ? '問題ごとの記録があるので、「番号を使わない」には変えられません' : st.noq ? '勉強した時間だけを記録します。あとで「問題番号を使う」に変えられます' : '問題ごとに、時間と ○×△ を記録します'}</div>`;
+        [2, 3, 4, 5].forEach(i => { label(i).style.display = st.noq ? 'none' : ''; }); };
+      cv.onclick = e => { const c = e.target.dataset.c; if(!c) return;
+        if(c === 'off'){ st.cover = ''; drawCover(); return; }
+        const f = cv.querySelector('.cvfind'); if(f.innerHTML){ drawCover(); return; }   // もう一度押すと閉じる
+        e.target.textContent = '検索を閉じる';
+        stop = bookSearch(f, st.isbn || box.querySelector('[data-i="1"]').value, x => { if(!x.cover) return toast('この本は表紙の画像がありません。ほかの本を選んでください');
+          Object.assign(st, {cover:x.cover, author:x.author, isbn:x.isbn}); drawCover(); toast('「決定」を押すと、この表紙になります'); }); };
+      mode.onclick = e => { const n = e.target.dataset.n; if(n == null) return;
+        if(n && lock) return toast('問題ごとの記録があるので変えられません。時間だけ記録したいときは、新しい教材を追加してください');
+        st.noq = !!n; drawMode(); };
+      drawCover(); drawMode(); }});
+  if(stop) stop();
+  return v && (v._del ? v : {...v, ...st});
+}
+// フォームの値を教材に入れる（追加・設定で同じ）
+function bookSet(b, v){
+  Object.assign(b, {subjectId:v.sub, name:v.name});
+  if(v.noq) Object.assign(b, {noq:1, count:0, prefix:'', target:''}), delete b.start;
+  else { delete b.noq; Object.assign(b, noRange(v), {prefix:v.prefix.replace(/-/g, ''), target:v.target}); }
+  ['cover', 'author', 'isbn'].forEach(k => { if(v[k]) b[k] = v[k]; else delete b[k]; });
+  return b;
+}
+
 /* ---------- 操作 ---------- */
 // 開いている問題の時間を sec 秒にする（勉強時間の記録も差の分だけ直す）
 function setQTime(sec){
@@ -527,7 +863,7 @@ function setQTime(sec){
   const b = B(bookId); if(!b || !openQ) return;
   if(isRunQ(b, b.cur, openQ)) stopRun();
   const it = item(b, b.cur, openQ), diff = sec*1000 - it.t;
-  if(diff) db.log.push({d:it.s || Date.now(), ms:diff, sub:b.subjectId, book:b.id, q:openQ, fix:1});
+  if(diff) db.log.push({d:it.s || Date.now(), ms:diff, sub:b.subjectId, book:b.id, q:openQ, r:b.cur, fix:1, ...(sec ? {} : {zero:1})});
   it.t = sec*1000; if(!it.s && sec) it.s = Date.now(); save(); renderAll();
 }
 // 教材の「最初の番号〜最後の番号」を確かめる。だめなら toast を出して null
@@ -558,10 +894,16 @@ const ACT = {
   tab(d){ tab = d.tab; window.scrollTo(0, 0); renderAll(); },
   stopRun(){ stopRun(); save(); renderAll(); },
   // 計測中の問題の画面を開く（ホームのカード・下のバーから）
-  openRun(){ const r = db.running; if(!r || r.type !== 'q') return; const b = B(r.book); if(!b || !b.rounds[r.round]) return;
+  openRun(){ const r = db.running; if(!r) return; const b = B(r.book); if(!b) return;
+    if(r.type === 'free'){ tab = 'books'; ACT.openBook({id:b.id}); return; }   // 問題を選ばずに計測中 → 教材の画面
+    if(!b.rounds[r.round]) return;
     if(b.cur !== r.round){ b.cur = r.round; save(); }
     tab = 'books'; bookId = b.id; openQ = r.q; filter = null; anaOpen = false; renderAll(); },
-  startFree(d){ const r = db.running; if(r && r.type === 'free' && r.sub === d.sub){ stopRun(); toast('ストップしました'); } else { startFree(d.sub); toast(subName(d.sub) + ' をスタートしました'); } save(); renderAll(); },
+  // 科目（d.sub）か教材（d.book）のタイマー。計測中のものをもう一度押すと止まる
+  startFree(d){ const r = db.running, b = d.book ? B(d.book) : null;
+    if(b ? isRunBook(b) : r && r.type === 'free' && !B(r.book) && r.sub === d.sub){ stopRun(); toast('ストップしました'); }
+    else { startFree(b ? b.subjectId : d.sub, b ? b.id : undefined); toast((b ? b.name : subName(d.sub)) + ' をスタートしました'); }
+    save(); renderAll(); },
   openBook(d){ bookId = d.id; filter = null; openQ = null; anaOpen = false; renderAll(); $('#book').scrollTo(0, 0); },
   closeBook(){ bookId = null; renderAll(); },
   openQ(d){ goQ(d.q); },
@@ -576,7 +918,7 @@ const ACT = {
     save(); renderAll(); },
   resetQ(){ const b = B(bookId), it = item(b, b.cur, openQ);
     if(isRunQ(b, b.cur, openQ)){ db.running = null; }
-    if(it.t) db.log.push({d:it.s || Date.now(), ms:-it.t, sub:b.subjectId, book:b.id, q:openQ, fix:1});
+    if(it.t) db.log.push({d:it.s || Date.now(), ms:-it.t, sub:b.subjectId, book:b.id, q:openQ, r:b.cur, fix:1, zero:1});
     it.t = 0; delete it.s; save(); renderAll(); },
   // 時間を手で直す: iPhone のタイマーのように、時間・分・秒をくるくる回して選ぶ（: は打たない）
   editTime(){ const b = B(bookId), sec = Math.floor(elapsedQ(b, b.cur, openQ) / 1000);
@@ -610,6 +952,7 @@ const ACT = {
       if(cur > 1 && k === 1) ren(ri, base + '-1', base);
     });
     gone.forEach(id => delete M[id]);
+    db.log.forEach(l => { if(l.book === b.id && gone.includes(l.q)) l.r = -1; });   // 消えた小問の記録は、問題の時間とつながらない
     const mv = (from, to) => { if(M[from] != null){ M[to] = M[from]; delete M[from]; } };
     if(cur === 1 && k > 1) mv(base, base + '-1'); if(cur > 1 && k === 1) mv(base + '-1', base);
     if(k === 1) delete b.parts[base]; else b.parts[base] = k;
@@ -617,14 +960,15 @@ const ACT = {
     save(); renderAll(); },
   filter(d){ filter = filter === d.f ? null : d.f; renderAll(); },
   newRound(){ const b = B(bookId), name = prompt('新しい回の名前', (b.rounds.length + 1) + '回目'); if(!name) return;
+    if(b.rounds.length === 1) db.log.forEach(l => { if(l.book === b.id && l.q && l.r == null) l.r = 0; });   // 前の版の記録は、回が 1 つのうちに 1 回目と決めておく
     b.rounds.push({name:name.trim(), items:{}}); b.cur = b.rounds.length - 1; filter = null; save(); renderAll(); },
   roundMenu(){ const b = B(bookId), r = b.rounds[b.cur];
     const v = prompt(`「${r.name}」をどうしますか？\n1: 名前を変える\n2: この回の記録を全部消す\n3: この回を削除する`);
     if(v === '1'){ const n = prompt('新しい名前', r.name); if(n){ r.name = n.trim(); save(); renderAll(); } }
-    else if(v === '2'){ if(confirm(`「${r.name}」の時間と印を全部消します。よろしいですか？`)){ if(db.running && db.running.book === b.id && db.running.round === b.cur) db.running = null; r.items = {}; save(); renderAll(); } }
+    else if(v === '2'){ if(confirm(`「${r.name}」の時間と印を全部消します。よろしいですか？`)){ if(db.running && db.running.book === b.id && db.running.round === b.cur) db.running = null; cutRound(b, b.cur); r.items = {}; save(); renderAll(); } }
     else if(v === '3'){ if(b.rounds.length === 1) return toast('最後の1つは削除できません（2で記録を消せます）');
       if(confirm(`「${r.name}」を削除します。よろしいですか？`)){ if(db.running && db.running.book === b.id){ if(db.running.round === b.cur) db.running = null; else if(db.running.round > b.cur) db.running.round--; }
-        b.rounds.splice(b.cur, 1); b.cur = 0; save(); renderAll(); } } },
+        cutRound(b, b.cur, true); b.rounds.splice(b.cur, 1); b.cur = 0; save(); renderAll(); } } },
   copyBook(){ const b = B(bookId), r = b.rounds[b.cur], lines = [b.name + ' ' + r.name];
     unitIds(b).forEach(q => { const it = r.items[q] || {}; lines.push(`${lab(q, b)}\t${fmt(elapsedQ(b, b.cur, q))}\t${it.m ? MARK[it.m] : ''}\t${it.at ? dt(it.at) : ''}${(b.memo || {})[q] ? '\t' + b.memo[q].replace(/\s+/g, ' ') : ''}`); });
     lines.push($('#bTotal').textContent.replace(/　（.*$/, ''));
@@ -632,18 +976,15 @@ const ACT = {
     navigator.clipboard.writeText(text).then(() => toast('コピーしました'), () => prompt('コピーしてください', text)); },
   openAna(){ anaOpen = true; renderAll(); $('#ana').scrollTo(0, 0); },
   closeAna(){ anaOpen = false; renderAll(); },
-  async addBook(){
-    const v = await form('教材を追加', [
-      {key:'sub', label:'科目', type:'select', options:subjectOptions(), value:db.subjects[0].id},
-      {key:'name', label:'教材の名前', placeholder:'例: 青チャート 数IA'},
-      {key:'from', label:'最初の問題の番号', type:'number', value:1},
-      {key:'to', label:'最後の問題の番号', type:'number', value:48, hint:'例: 例題124〜例題266 なら、124 と 266'},
-      {key:'prefix', label:'番号の前に付ける文字（なくてもOK）', value:'', placeholder:'例: 例題 → 例題124, 例題125, …', hint:'(1)(2) の小問は、あとで問題ごとに分けられます。章などの区切りは、教材を開いた画面のいちばん下で作れます'},
-      {key:'target', label:'締切（この日までに1周する）', type:'date', value:'', hint:'入れると、ホームに「今日やる問題数」が出ます。あとで決めてもOK'}], {check:bookCheck});
-    if(!v) return;
-    if(!v.name) return toast('教材の名前を入れてください');
-    const r = noRange(v); if(!r) return;
-    const b = {id:uid(), subjectId:v.sub, name:v.name, start:r.start, count:r.count, prefix:v.prefix.replace(/-/g, ''), parts:{}, target:v.target, cur:0, rounds:[{name:'1回目', items:{}}]};
+  // 教材を追加: まず検索（しなくてもいい）→ 選んだ本か、空のフォームへ
+  addBook(){ let stop = null;
+    openSheet(`<h3>教材を追加</h3><div class="sbox"></div><div class="hint">検索: 国立国会図書館サーチ、Apple Books、openBD　表紙: Google ブックス、Apple Books</div>
+      <div class="sfoot"><button class="btn" data-sheet="close">やめる</button><button class="btn" data-act="bookManual">検索せずに自分で入力</button></div>`, () => { if(stop) stop(); });
+    stop = bookSearch($('#form .sbox'), '', x => { sheetClose(); ACT.bookNew(x); }); },
+  bookManual(){ if(sheetClose) sheetClose(); ACT.bookNew(null); },
+  async bookNew(pick){
+    const v = await bookForm(null, pick); if(!v) return;
+    const b = bookSet({id:uid(), parts:{}, cur:0, rounds:[{name:v.noq ? '1周目' : '1回目', items:{}}]}, v);
     db.books.push(b); save(); bookId = b.id; renderAll(); toast('教材を追加しました'); },
   // 区切りの一覧（シート）。タップすると直す画面へ
   listSec(){ const b = B(bookId), secs = (b.secs || []).slice().sort((x, y) => x.from - y.from);
@@ -673,23 +1014,14 @@ const ACT = {
     if(v._del){ b.secs = b.secs.filter(s => s !== x); save(); renderAll(); return; }
     const y = secCheck(b, v, x); if(!y) return; Object.assign(x, y); save(); renderAll(); },
   async editBook(){
-    const b = B(bookId);
-    const v = await form('教材の設定', [
-      {key:'sub', label:'科目', type:'select', options:subjectOptions(), value:b.subjectId},
-      {key:'name', label:'教材の名前', value:b.name},
-      {key:'from', label:'最初の問題の番号', type:'number', value:firstNo(b)},
-      {key:'to', label:'最後の問題の番号', type:'number', value:lastNo(b), hint:'範囲をせまくしても、記録は消えずに見えなくなるだけです'},
-      {key:'prefix', label:'番号の前に付ける文字', value:b.prefix, hint:'変えると、今までの記録とつながらなくなるので注意'},
-      {key:'target', label:'締切（この日までに今の回を1周する）', type:'date', value:b.target || ''}], {del:'この教材を削除', check:bookCheck});
-    if(!v) return;
-    if(v._del){ if(!confirm(`「${b.name}」と、その○×△・時間の記録を削除します。\n（勉強時間の合計からは消えません）\nよろしいですか？`)) return;
+    const b = B(bookId), v = await bookForm(b); if(!v) return;
+    if(v._del){ if(!confirm(`「${b.name}」${b.noq ? '' : 'と、その○×△・時間の記録'}を削除します。\n（勉強時間の合計からは消えません）\nよろしいですか？`)) return;
       if(db.running && db.running.book === b.id) stopRun();
       db.books = db.books.filter(x => x !== b); bookId = null; save(); renderAll(); return; }
-    if(!v.name) return toast('教材の名前を入れてください');
-    const r = noRange(v); if(!r) return;
-    if(v.sub !== b.subjectId) db.log.forEach(l => { if(l.book === b.id) l.sub = v.sub; });
-    Object.assign(b, {subjectId:v.sub, name:v.name, start:r.start, count:r.count, prefix:v.prefix.replace(/-/g, ''), target:v.target});
-    if(db.running && db.running.book === b.id && !unitIds(b).includes(db.running.q)) stopRun();
+    const r = db.running && db.running.book === b.id ? db.running : null;
+    if(v.sub !== b.subjectId){ db.log.forEach(l => { if(l.book === b.id) l.sub = v.sub; }); if(r && r.sub) r.sub = v.sub; }
+    bookSet(b, v);
+    if(r && r.type === 'q' && !unitIds(b).includes(r.q)) stopRun();
     if(openQ && !unitIds(b).includes(openQ)) openQ = null;
     save(); renderAll(); },
   async addExam(){ const v = await form('試験日を追加', [{key:'name', label:'試験の名前', placeholder:'例: 共通テスト'}, {key:'date', label:'日付', type:'date', value:''}]);
@@ -720,11 +1052,59 @@ const ACT = {
   showWeeks(){ tab = 'log'; renderAll(); const e = $('#weeks'); if(e) e.scrollIntoView(); },
   moreWeeks(){ weeksShown += 26; renderAll(); },
   async addManual(){ if(!db.subjects.length) return toast('先に科目を登録してください');
-    const v = await form('勉強時間を手で追加', [{key:'sub', label:'科目', type:'select', options:subjectOptions(), value:db.subjects[0].id},
-      {key:'date', label:'日付', type:'date', value:today()}, {key:'h', label:'時間', type:'number', value:0}, {key:'m', label:'分', type:'number', value:30}]);
-    if(!v) return; const ms = ((v.h || 0) * 60 + (v.m || 0)) * 60000;
-    if(!v.date || ms <= 0) return toast('日付と時間を入れてください');
-    db.log.push({d:kd(v.date).getTime() + 12 * 3.6e6, ms, sub:v.sub, manual:1}); save(); renderAll(); toast('追加しました'); },
+    const sub0 = db.subjects[0].id, num = x => x === null ? 0 : Number.isInteger(x) && x >= 0 ? x : NaN;
+    const when = v => { const ms = (num(v.h) * 60 + num(v.m)) * 60000; if(Number.isNaN(ms)){ toast('時間と分を数字で入れてください'); return null; } return recWhen(v.date, v.time, ms, true); };
+    const p = form('勉強時間を手で追加', [{key:'sub', label:'科目', type:'select', options:subjectOptions(), value:sub0},
+      {key:'date', label:'日付', type:'date', value:today()}, {key:'h', label:'時間', type:'number', value:0}, {key:'m', label:'分', type:'number', value:30},
+      {key:'book', label:'教材', type:'select', options:bookOptions(sub0), value:''}, {key:'time', label:'始めた時刻（なくてもOK）', type:'time', value:''}], {check:v => !!when(v)});
+    linkBooks(0, 4); formRow(1, 5); formRow(2, 3); $('#form .frow').before($('#form [data-i="4"]').closest('label'));   // 教材は科目のすぐ下に出す
+    const v = await p; if(!v) return; const w = when(v); if(!w) return;
+    db.log.push({d:w.d, ms:w.ms, sub:v.sub, ...(v.book ? {book:v.book} : {}), manual:1, ...(w.hm ? {hm:1} : {})}); hideUndo(); save(); renderAll(); toast('追加しました'); },
+  // 1件ずつの記録
+  openRecs(d){ recOpen = true; recTop = d.k || null; recN = REC_PAGE; recSig = null; renderAll(); $('#recs').scrollTo(0, 0); },
+  closeRecs(){ recOpen = false; recSig = null; $('#recList').innerHTML = ''; hideUndo(); renderAll(); },
+  olderRecs(){ recN += REC_PAGE; renderAll(); },
+  newerRecs(){ const days = recDays(), L = $('#recs'), h0 = L.scrollHeight, y = L.scrollTop; let i = recStart(days), n = 0;
+    while(i > 0 && n < REC_PAGE) n += days[--i].rows.length;
+    recTop = i ? days[i].k : null; recN += n; renderAll(); L.scrollTop = y + L.scrollHeight - h0; },   // 見ていた所が動かないように
+  async editRec(d){ let l = db.log[Number(d.i)]; if(!l) return;
+    const b = recBook(l), isQ = !!(b && l.q), was = JSON.stringify(l);
+    if(l.fix) return openSheet(`<h3>時間の直し</h3><div class="note">${dot(l.sub)}${esc(recName(l))}<br>${dayLabel(dayKey(l.d))}　<b>${l.ms < 0 ? '−' : '＋'}${fmtS(l.ms)}</b></div>
+      <div class="hint" style="font-size:13px; margin:10px 2px">問題の時間を手で直したり、リセットしたりした分です。ここでは変えられません。${b ? '変えたいときは、問題の画面で時間をタップしてください' : ''}</div>
+      <button class="btn wide" data-sheet="close">閉じる</button>`);
+    const sec = Math.floor(l.ms / 1000), H = Math.floor(sec / 3600), date0 = dayKey(l.d), time0 = recNoTime(l) ? '' : hhmm(l.d);
+    const nums = max => Array.from({length:max + 1}, (_, i) => ({value:String(i), label:String(i)}));
+    const secOf = v => Number(v.h) * 3600 + Number(v.m) * 60 + Number(v.s);
+    // 日時と長さ。さわっていない所は、元の値（秒より細かい所も）をそのまま残す
+    const when = v => { const sameD = v.date === date0 && v.time === time0, sameL = secOf(v) === sec, old = {d:l.d, ms:l.ms, hm:l.hm};
+      if(sameD && sameL) return old;
+      const w = recWhen(v.date, v.time, sameL ? Math.min(l.ms, 864e5) : secOf(v) * 1000, !!l.manual); if(!w) return null;
+      return {d:sameD ? l.d : w.d, ms:sameL ? l.ms : w.ms, hm:w.hm}; };
+    const subs = S(l.sub) ? subjectOptions() : [{value:l.sub, label:subName(l.sub)}].concat(subjectOptions());
+    const fs = isQ ? [] : [{key:'sub', label:'科目', type:'select', options:subs, value:l.sub}, {key:'book', label:'教材', type:'select', options:bookOptions(l.sub), value:b ? b.id : ''}];
+    const n = fs.length, it = recItem(l), rs = it && recReset(l, it);
+    fs.push({key:'date', label:'日付', type:'date', value:date0}, {key:'time', label:l.manual ? '始めた時刻（なくてもOK）' : '始めた時刻', type:'time', value:time0},
+      {key:'h', label:'時間', type:'select', options:nums(Math.max(24, H)), value:String(H)}, {key:'m', label:'分', type:'select', options:nums(59), value:String(Math.floor(sec / 60) % 60)}, {key:'s', label:'秒', type:'select', options:nums(59), value:String(sec % 60)});
+    const p = form('記録を直す', fs, {del:'この記録を消す', check:v => !!when(v)});
+    const about = !it ? 'どの回の記録か分からない（または、回や小問が消された）ので、ここで直しても、問題の画面に出る時間は変わりません'
+      : rs ? 'この時間は、あとで 0 に戻してあります。ここで直しても、問題の画面に出る時間は変わりません' : 'ここで直すと、問題の画面に出る時間も同じだけ変わります';
+    if(isQ) $('#form .fields').insertAdjacentHTML('afterbegin', `<div class="note" style="margin-bottom:12px">${dot(l.sub)}<b>${esc(recName(l))}</b>${it && b.rounds.length > 1 ? `（${esc(b.rounds[l.r || 0].name)}）` : ''}<div class="hint">${about}</div></div>`);
+    else linkBooks(0, 1);
+    formRow(n, n + 1); formRow(n + 2, n + 3, n + 4);
+    const v = await p; if(!v) return;
+    if(v._del && !confirm(`${dayLabel(date0)}${time0 ? ' ' + time0 : ''}「${recName(l)}」${fmtS(l.ms)} の記録を消します。よろしいですか？`)) return;
+    l = db.log.find(x => JSON.stringify(x) === was);       // 入力中に GitHub から読み込み直していることがある
+    if(!l) return toast('記録が新しくなっています。もう一度開いて直してください');
+    if(v._del){ const prev = JSON.stringify(db); recShift(l, -l.ms); db.log = db.log.filter(x => x !== l); save(); renderAll(); showUndo(prev, '記録を消しました'); return; }
+    const w = when(v); if(!w) return;
+    recShift(l, w.ms - l.ms); l.d = w.d; l.ms = w.ms; if(w.hm && l.manual) l.hm = 1; else delete l.hm;
+    if(!isQ){ l.sub = v.sub; if(v.book){ l.book = v.book; delete l.q; delete l.r; } else if(b) delete l.book; }
+    hideUndo(); save(); renderAll(); toast('直しました'); },
+  undoRec(){ const u = recUndo; hideUndo(); if(!u) return;
+    if(u.at !== db.updatedAt) return toast('そのあとに記録が変わったので、元に戻せません');
+    db = JSON.parse(u.prev); save(); renderAll(); toast('元に戻しました'); },
+  bookSpan(d){ bookSpan = d.k; bookAll = false; renderAll(); },
+  moreBooks(){ bookAll = !bookAll; renderAll(); },
   chartDays(d){ chartDays = Number(d.n); renderAll(); },
   chartSel(d){ chartSel = d.k; document.querySelectorAll('.chart .col').forEach(g => g.classList.toggle('sel', g.dataset.k === d.k)); $('#tip').innerHTML = tipText(studyByDay(), d.k); },
   syncNow(){ Sync.sync(true); },
@@ -775,6 +1155,7 @@ function tick(){
     else if(k === 'week') el.textContent = fmtH(rangeTotal(m, weekStart(t), t));
     else if(k === 'wgoal'){ const x = weekNow(m); if(el._h !== x) el.innerHTML = el._h = x; }
     else if(k === 'sub') el.textContent = fmtH(rangeTotal(m, t, t, el.dataset.sub));
+    else if(k === 'book' && bookId) el.textContent = fmtHs(bookMs(bookId, el.dataset.from, t));
     else if(k === 'qsum' && bookId){ const b = B(bookId); if(b) el.textContent = fmt(unitIds(b).filter(q => baseOf(q) === el.dataset.base).reduce((a, q) => a + elapsedQ(b, b.cur, q), 0)); }
     else if((k === 'q' || k === 'watch') && bookId){ const b = B(bookId), q = k === 'q' ? el.dataset.q : openQ; if(b && q && isRunQ(b, b.cur, q)) el.textContent = fmt(elapsedQ(b, b.cur, q)); }
   });
@@ -860,12 +1241,17 @@ function mdReport(){
   L.push(`| **合計** | ${fmtH(rangeTotal(m, t, t))} | ${fmtH(rangeTotal(m, ws, t))} | ${fmtH(rangeTotal(m, mst, t))} | ${fmtH(rangeTotal(m, '0000', t))} |`);
   db.subjects.forEach(s => L.push(`| ${c(s.name)} | ${fmtH(rangeTotal(m, t, t, s.id))} | ${fmtH(rangeTotal(m, ws, t, s.id))} | ${fmtH(rangeTotal(m, mst, t, s.id))} | ${fmtH(rangeTotal(m, '0000', t, s.id))} |`));
   if(weekGoal(ws)){ const r = rangeTotal(m, ws, t), g = weekGoal(ws); L.push('', `今週の目標: ${fmtH(g * 60000)} ・ 結果 ${fmtH(r)}（${weekPct(r, g)}%）`); }
+  const br = bookRows('0000', t).rows;
+  if(br.length){ const wk = studyByBook(ws, t), mo = studyByBook(mst, t);
+    L.push('', '### 教材ごと', '', '| 教材 | 科目 | 今週 | 今月 | これまで | 割合 |', '|---|---|---:|---:|---:|---:|');
+    br.forEach(({b, ms, p}) => { const id = b ? b.id : ''; L.push(`| ${b ? c(b.name) : '教材なし'} | ${b ? c(subName(b.subjectId)) : ''} | ${fmtHs(wk[id] || 0)} | ${fmtHs(mo[id] || 0)} | ${fmtHs(ms)} | ${p} |`); }); }
   const dk = Object.keys(m).filter(k => sumObj(m[k]) >= 60000).sort().reverse().slice(0, 60);
   if(dk.length){ L.push('', '### 日別（新しい順・最大 60 日）', '', '| 日付 | 合計 | 内訳 |', '|---|---:|---|');
     dk.forEach(k => L.push(`| ${dayLabel(k)} | ${fmtH(sumObj(m[k]))} | ${Object.entries(m[k]).filter(([, v]) => v >= 60000).map(([id, v]) => c(subName(id)) + ' ' + fmtH(v)).join('、')} |`)); }
   db.books.forEach(b => {
     const ids = unitIds(b);
     L.push('', `## ${c(subName(b.subjectId))}：${c(b.name)}`, '');
+    if(b.noq){ L.push(`- 勉強時間: ${fmtHs(bookMs(b.id, '0000', t))}（今週 ${fmtHs(bookMs(b.id, ws, t))}）`); return; }   // 問題がない教材
     const meta = [];
     if(b.target){ const p = plan(b); meta.push(`締切 ${b.target.replace(/-/g, '/')}` + (p && p.left ? `（1日 ${p.need} 問ペース）` : '')); }
     b.rounds.forEach(r => { const ps = probs(b, r), done = ps.filter(p => p.m), o = done.filter(p => p.m === 'o').length;

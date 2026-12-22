@@ -129,7 +129,7 @@ with sync_playwright() as pw:
     p.click('#startQ'); p.click('[data-act="closeDetail"]'); p.click('[data-act="closeBook"]')
 
     # 3c. 番号の範囲（例題124〜例題266）と区切り
-    p.click('[data-act="addBook"]'); p.fill('#form input[data-i="1"]', 'フォーカス')
+    p.click('[data-act="addBook"]'); p.click('[data-act="bookManual"]'); p.fill('#form input[data-i="1"]', 'フォーカス')
     p.fill('#form input[data-i="2"]', '124'); p.fill('#form input[data-i="3"]', '266'); p.fill('#form input[data-i="4"]', '例題'); p.click('[data-f="ok"]')
     ids = ev(p, "unitIds(B(bookId))"); assert ids[0] == "例題124" and ids[-1] == "例題266" and len(ids) == 143
     p.click('[data-act="addSec"]'); assert ev(p, "$('#form input[data-i=\"1\"]').value") == "124"
@@ -158,7 +158,7 @@ with sync_playwright() as pw:
     p.click('[data-act="closeBook"]')
 
     # 3d. 1〜224 の通し番号のまま、区切りに「例題124〜」の名前を付けて出す
-    p.click('[data-act="addBook"]'); p.fill('#form input[data-i="1"]', '積分法')
+    p.click('[data-act="addBook"]'); p.click('[data-act="bookManual"]'); p.fill('#form input[data-i="1"]', '積分法')
     p.fill('#form input[data-i="2"]', '1'); p.fill('#form input[data-i="3"]', '224'); p.click('[data-f="ok"]')
     p.click('[data-act="addSec"]'); p.fill('#form input[data-i="0"]', '例題'); p.fill('#form input[data-i="1"]', '82')
     p.fill('#form input[data-i="3"]', '例題'); p.fill('#form input[data-i="4"]', '124'); p.click('[data-f="ok"]')

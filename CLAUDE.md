@@ -28,14 +28,18 @@
   subjects: [{id, name, slot}],            // slot 0〜7 = 色（--c0〜--c7）、8 = 灰色
   books:    [{id, subjectId, name, start?, count, prefix, parts:{s4:2}, secs?:[{id, name, from, to, lp?, ls?}], memo?:{問題id: 'メモ'}, target:'YYYY-MM-DD'|'', cur, rounds:[{name, items:{}}]}],
             // 問題の番号は start〜start+count-1（start がなければ 1 から。firstNo/lastNo）。secs = 章などの区切り（番号の範囲、重ならない）。lp+ls があれば、その範囲の問題を lp+(ls+番号-from) の名前で出す（例: 通し番号 82〜224 → 例題124〜266）。id は通し番号のまま。名前は lab(id, b) / shown(b, base) で出す
-  running:  null | {type:'q', book, round, q, start} | {type:'free', sub, start},   // 同時に動くのは 1 つ
-  log:      [{d:開始ms, ms, sub, book?, q?, manual?, fix?}],                      // 勉強時間の記録
+  running:  null | {type:'q', book, round, q, start} | {type:'free', sub, book?, start},   // 同時に動くのは 1 つ
+  log:      [{d:開始ms, ms, sub, book?, q?, r?, manual?, hm?, fix?, zero?}],     // 勉強時間の記録
+            // r = 何回目か（rounds の番号）。-1 = 回や小問が消えて、問題の時間とつながらない行。前の版の行には r がない（回が 1 つならその回、2 つ以上なら不明）
+            // manual = 手入力。d は仮に昼の 12 時。時刻も入れたときは hm:1。 fix = 時間の直し（マイナスもある）。zero:1 = 問題の時間を 0 に戻した直し
   goalMin, weekGoals: [{from:'月曜の日付', min}], updatedAt, backupAt   // weekGoals = その週から先の 1 週間の目標（古い順）。変えても前の週の目標は残る。ない記録もあるので (db.weekGoals || []) で読む
 }
 // items のキー = 問題の id。prefix + 番号（例 s12）。小問に分けた問題は s4-1, s4-2…
 // items[id] = {t: 時間ms, m: 'o'|'x'|'t'|null, s: 最初にスタートした時刻, at: ○×△を付けた時刻}
 ```
 
+- `books` には `noq:1`（問題番号を使わない教材。count:0, prefix:'', parts:{}, target:''）、`cover`（表紙の https の URL だけ。画像は db に入れない）、`author`、`isbn` が付くことがあります。`noq` では `unitIds()` は空、`plan()` は null、`bookSummary().n` は 0 なので、0 で割らないこと。
+- `type:'free'` に `book` があれば、問題を選ばずに教材の時間を計っています。止めると `log` に `q` なしの行が入ります。
 - 時間は「スタートした時刻との差」で計っています。アプリが裏で止まっていても時間はずれません。
 - 勉強時間は `log` の合計です。問題の時間を手で直したりリセットしたりしたときは、差の分を `fix:1` の行として `log` に足します（マイナスもあります）。
 - 前の版（`{rounds, cur, parts}` だけの形）は `migrate()` で v2 に変えます。ファイルから戻すときも `migrate()` を通します。
@@ -47,6 +51,7 @@
 - 問題の数は、小問に分けても 1 問として数えます（`probs()`。2026-12-18 に変更。前は小問 1 つを 1 問としていた）。小問が全部 ○×△ 済みになったら「済み」。その問題の印は、全部 ○ なら ○、1 つでも × があれば ×、それ以外は △（一覧の色と同じ）。正答率・計画・分析・まとめも、この問題ごとの印で数えます。苦手な問題の一覧だけは小問ごとです。
 - 計画: `need = ceil((残り + 今日やった数) / (締切までの日数 + 1))`。今日と締切の日の両方を数に入れます。
 - 週は月曜はじまりです。
+- 教材ごとの勉強時間は `studyByBook(from, to)`。教材がない行と、消した教材の行は「教材なし」（キーは `''`）。`fix` で合計がマイナスの教材は一覧に出さず、割合は出した行の合計に対して出します（`bookRows()`）。
 - 今週の目標の達成率 = その週の勉強時間 ÷ 目標（小数は切り捨て）。ホームに今週の輪、記録タブに週ごとの一覧を出します。
 
 ## GitHub 保存（Sync）
@@ -66,6 +71,7 @@
 ## 確かめ方
 
 - `python tests/e2e.py` を実行します。リポジトリを配信して、Chromium で、引き継ぎ、科目・教材、計測、小問、科目タイマー、手入力、グラフ、GitHub 保存（模擬）、2 台の間で記録が行き来すること、履歴を消した端末、空の端末を確かめます。
+- 機能ごとのテスト（同時に走らせてよい）: `tests/e2e_booktime.py`（教材ごとの時間）、`tests/e2e_loglist.py`（1件ずつの記録）、`tests/e2e_booksearch.py`（本の検索。本の API も模擬）、`tests/e2e_together.py`（機能をまたぐ動き）。
 - **本物の GitHub やトークンでは試さないこと。** テストでは `page.route` で api.github.com を模擬します。
 - 画面を変えたら `--shots` で /tmp に画像を出し、見て確かめます（幅 390px＝iPhone）。
 
@@ -82,3 +88,10 @@
 - 問題の時間を手で直すのは、時間・分・秒の select を並べたシート（`ACT.editTime` → `timeOk` / `timeZero` → `setQTime()`）。iPhone では select が回して選ぶ形で出るので、: を打たずに入れられます。
 - 区切りの一覧は、教材の画面の上の「区切り」ボタン（と一覧のいちばん下）から開くシート（`ACT.listSec`）。タップで `editSec`。問題の範囲の外になった区切りも、ここから直せます。
 - フォームの数字の欄は type=text + inputmode=numeric で、`toNum()` が全角の数字も読みます（iPhone の日本語キーボードで type=number に全角を打つと空になり、区切りの変更が効かなかったため）。`form(..., {check})` で入力がおかしいときはシートを閉じずに toast を出します。
+- 2026-12-22 に Studyplus の全記録（990 件・1437 時間）を取り込みました。それより前のテスト期間の記録は `study-data` の `beta/` にあります。
+- 1件ずつの記録（`#recs`、`renderRecs()`）は約 100 件ずつ出します。中身（`recSig`）が変わったときだけ作り直し、スクロールの位置は残します。
+- 記録の長さを変える・消すときは、先に `recShift(l, 差)` を呼びます（問題の時間 `items[q].t` も同じだけ変える）。回を消すときは先に `cutRound()`。`q` の行を log に足すときは必ず `r` も入れます。
+- 消した直後の「元に戻す」は 8 秒だけ出ます。そのあとに何か保存されていたら戻しません（`updatedAt` で見分ける）。
+- 教材の検索（`bookSearch()`）はキーのいらない所だけを使います: 名前 = Apple Books（iTunes Search）と国会図書館サーチを同時に、ISBN = openBD → なければ国会図書館サーチ。国会図書館は 1 分近くかかることや 429 があり、申請なしで使えるのは個人の非営利の範囲です（一般提供するなら見直す）。Google Books の検索 API はキーなしだと使えません。
+- 表紙は `coverHtml(b, cls)`。Google ブックスは表紙がなくても「画像なし」の絵を返すので、`zoom=5` の幅（100 未満なら画像なし）で見分けます。URL は必ず `coverUrl()` を通します。
+- 問題ごとの記録がある教材は、番号を使わない教材に変えられません（`hasQRecords()`）。逆はいつでもできます。
