@@ -11,6 +11,12 @@
 - **URL・localStorage のキー `s48-check-v1` を変えないこと。** 変えると iPhone の中の記録が読めなくなります（キーは旧名のまま。2026-12-08 にリポジトリ名を s48-check → study-log に変えたときは、新しいアイコンに GitHub から読み込み直して移した）。
 - 記録の保存先は非公開リポジトリ `syuta-chiba/study-data` です（`data.json` と `README.md`）。
 
+## PC と VPS
+- PC（`Desktop\study-log`）でも VPS（`~/study-log`、スマホの Claude アプリの窓「study-log」）でも直します。GitHub の main でつなぎます。**始める前に `git pull --ff-only`、終わったら commit して push。** 両方で同時に直さないこと。
+- VPS のテストは `.venv` の python で動かします（窓の中では `python tests/e2e.py` のまま）。メモリが少ないので、VPS では 6 つを同時に走らせず、2 つずつにします。
+- 本人が頼んだ画面の直しは、テストが全部通ったら聞かずに push して公開し、何が変わったかを報告します（2026-12-22 本人「どんどん反映して」）。記録（study-data）を消す・書きかえる、頼まれていない変更、App Store への提出は先に聞きます。
+- iPhone アプリは `study-log-ios`（PC は `Desktop\study-log-ios`、VPS は `~/study-log-ios`）。画面の直しはこのリポジトリだけで足ります。
+
 ## 作り
 
 - `index.html`: 画面の骨組みと CSS。ボタンには `data-act="名前"` を付け、`app.js` の `ACT[名前]` が受け取ります（クリックは document で 1 か所にまとめて処理しています）。
