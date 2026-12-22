@@ -28,8 +28,8 @@
   subjects: [{id, name, slot}],            // slot 0〜7 = 色（--c0〜--c7）、8 = 灰色
   books:    [{id, subjectId, name, start?, count, prefix, parts:{s4:2}, secs?:[{id, name, from, to, lp?, ls?}], memo?:{問題id: 'メモ'}, target:'YYYY-MM-DD'|'', cur, rounds:[{name, items:{}}]}],
             // 問題の番号は start〜start+count-1（start がなければ 1 から。firstNo/lastNo）。secs = 章などの区切り（番号の範囲、重ならない）。lp+ls があれば、その範囲の問題を lp+(ls+番号-from) の名前で出す（例: 通し番号 82〜224 → 例題124〜266）。id は通し番号のまま。名前は lab(id, b) / shown(b, base) で出す
-  running:  null | {type:'q', book, round, q, start} | {type:'free', sub, book?, start},   // 同時に動くのは 1 つ
-  log:      [{d:開始ms, ms, sub, book?, q?, r?, manual?, hm?, fix?, zero?}],     // 勉強時間の記録
+  running:  null | {type:'q', book, round, q, start} | {type:'free', sub, book?, start},   // 勉強時間の時計は 1 つ。どちらにも ss?（この教材の計測を始めた時刻）が付くことがある
+  log:      [{d:開始ms, ms, sub, book?, q?, r?, ss?, manual?, hm?, fix?, zero?}],     // 勉強時間の記録
             // r = 何回目か（rounds の番号）。-1 = 回や小問が消えて、問題の時間とつながらない行。前の版の行には r がない（回が 1 つならその回、2 つ以上なら不明）
             // manual = 手入力。d は仮に昼の 12 時。時刻も入れたときは hm:1。 fix = 時間の直し（マイナスもある）。zero:1 = 問題の時間を 0 に戻した直し
   goalMin, weekGoals: [{from:'月曜の日付', min}], updatedAt, backupAt   // weekGoals = その週から先の 1 週間の目標（古い順）。変えても前の週の目標は残る。ない記録もあるので (db.weekGoals || []) で読む
@@ -39,6 +39,7 @@
 ```
 
 - `books` には `noq:1`（問題番号を使わない教材。count:0, prefix:'', parts:{}, target:''）、`cover`（表紙の https の URL だけ。画像は db に入れない）、`author`、`isbn` が付くことがあります。`noq` では `unitIds()` は空、`plan()` は null、`bookSummary().n` は 0 なので、0 で割らないこと。
+- **勉強時間の中に問題の時間が入ります。** 上のバー（`#sbar`、`renderBar()`。どの画面でも出る）が勉強時間の時計で、問題を始めた所・止めた所で `log` の行を分けます（切れ目なく、重ならない）。だから `log` を足すだけで二重になりません。問題だけ止めるのは `stopQ()`（勉強時間は続く）、全部止めるのは `stopRun()`、計測中の問題の記録が消えるときは `dropQ()`（問題には入れず勉強時間に残す）。同じ教材の中で分けた行には同じ `ss` が付き、1件ずつの記録では `recRows()` が 1 つにまとめて見せます。時計は `runSs(r)` から数えます。別の教材を始めると、時計は 0 からになります。
 - `type:'free'` に `book` があれば、問題を選ばずに教材の時間を計っています。止めると `log` に `q` なしの行が入ります。
 - 時間は「スタートした時刻との差」で計っています。アプリが裏で止まっていても時間はずれません。
 - 勉強時間は `log` の合計です。問題の時間を手で直したりリセットしたりしたときは、差の分を `fix:1` の行として `log` に足します（マイナスもあります）。
@@ -71,7 +72,7 @@
 ## 確かめ方
 
 - `python tests/e2e.py` を実行します。リポジトリを配信して、Chromium で、引き継ぎ、科目・教材、計測、小問、科目タイマー、手入力、グラフ、GitHub 保存（模擬）、2 台の間で記録が行き来すること、履歴を消した端末、空の端末を確かめます。
-- 機能ごとのテスト（同時に走らせてよい）: `tests/e2e_booktime.py`（教材ごとの時間）、`tests/e2e_loglist.py`（1件ずつの記録）、`tests/e2e_booksearch.py`（本の検索。本の API も模擬）、`tests/e2e_together.py`（機能をまたぐ動き）。
+- 機能ごとのテスト（同時に走らせてよい）: `tests/e2e_booktime.py`（教材ごとの時間）、`tests/e2e_loglist.py`（1件ずつの記録）、`tests/e2e_booksearch.py`（本の検索。本の API も模擬）、`tests/e2e_session.py`（上の勉強時間と、中に入る問題の時間）、`tests/e2e_together.py`（機能をまたぐ動き）。
 - **本物の GitHub やトークンでは試さないこと。** テストでは `page.route` で api.github.com を模擬します。
 - 画面を変えたら `--shots` で /tmp に画像を出し、見て確かめます（幅 390px＝iPhone）。
 
@@ -81,8 +82,8 @@
 - GitHub 保存用のトークン「勉強管理-study-log」（使えるのは `study-data` だけ、Contents は Read and write）の期限は **2027-12-08** です。切れたら作り直して、PC から QR で iPhone に渡します。
 - 小問の数は、ボタンのシート（`ACT.split` → `ACT.splitTo`）で選びます。小問に分けた問題の画面では、問題名の下に (1)〜(n) の合計時間（`#dSum`、計測中は `tick()` の `qsum` が書き換え）を出します。
 - PC では、PowerShell で `s` と打つとこのフォルダで Claude Code が起動します。
-- 計測中の問題は、ホームのカード（と下のバー）をタップすると開けます（`ACT.openRun`）。開き直したあとホームに戻ってしまうため。
-- 計測中に別の問題（小問も含む）を開くと、計測中の問題は止まります（`goQ()`）。一覧に戻るだけ、計測中の問題を開き直すだけなら止めません。
+- 計測中の問題は、上のバーをタップすると開けます（`ACT.barTap` → `openRun`）。開き直したあとホームに戻ってしまうため。上のバーの高さは CSS の `--sb`。重ねる画面（`.layer`）はその下から始まります（入力のシート `#form` だけは上まで）。
+- 計測中に別の問題（小問も含む）を開くと、計測中の問題は止まります（`goQ()`。勉強時間は続く）。一覧に戻るだけ、計測中の問題を開き直すだけなら止めません。
 - 教材の問題は「最初の番号〜最後の番号」で決めます（例: 例題124〜例題266）。章などの区切り（`secs`）は、教材の一覧のいちばん下の「＋ 区切り」で作り、見出しをタップすると直せます。
 - 問題の画面のメモ（`#dMemo`）は `b.memo[問題id]` に入ります。小問ごと、回をまたいで同じメモです。打つたびに `save()` だけ呼び、画面は描き直しません（書いている途中に上書きしないため）。
 - 問題の時間を手で直すのは、時間・分・秒の select を並べたシート（`ACT.editTime` → `timeOk` / `timeZero` → `setQTime()`）。iPhone では select が回して選ぶ形で出るので、: を打たずに入れられます。

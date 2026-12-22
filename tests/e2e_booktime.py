@@ -73,7 +73,7 @@ with sync_playwright() as pw:
     p.click('.noqgo'); ev("()=>{db.running.start-=65000}"); p.wait_for_timeout(400)
     assert p.inner_text('#bList .watch').startswith("1:0") and p.locator('#bList .card .v').first.inner_text() in ("1時間1分", "1時間0分")
     # ホームのカードから教材へ
-    go("home"); assert "英語・単語カード <b>&" in p.inner_text('.runcard'); p.click('.runcard .hint >> nth=0'); assert ev("[bookId,openQ]") == ["w", None]
+    go("home"); assert "単語カード <b>&" in p.inner_text('#sbar'); p.click('#sbar .l'); assert ev("[bookId,openQ]") == ["w", None]
     # 科目を変えたら、計測中の分も新しい科目に入る
     ev("()=>{B('w').subjectId='m'}"); p.click('.noqgo'); l = ev("db.log.at(-1)"); assert l["sub"] == "m" and l["book"] == "w" and l["ms"] >= 65000
     ev("()=>{B('w').subjectId='e'; db.log.pop(); save()}")
@@ -84,12 +84,12 @@ with sync_playwright() as pw:
     p.click('.bookbtns button >> nth=1'); assert ev("db.running.book") == "n2"
     assert p.locator('.subjbtns .pl').all_inner_texts() == ["▶", "▶"], "教材のタイマーは科目ボタンを計測中にしない"
     p.click('.subjbtns button >> nth=1'); r = ev("db.running"); assert r["sub"] == "e" and "book" not in r
-    assert "問題なしで勉強" in p.inner_text('.runcard'); p.click('.runcard .hint >> nth=0'); assert ev("bookId") is None
+    assert "英語" in p.inner_text('#sbar .n'); p.click('#sbar .l'); assert ev("bookId") is None and "何を勉強" in p.inner_text('#form'); p.click('[data-sheet="close"]')
     p.click('.subjbtns button >> nth=1'); assert ev("db.running") is None
 
     # 6. 計測中の教材を消しても壊れない
     ev("()=>{startFree('e','n0'); db.running.start-=5000; db.books=db.books.filter(b=>b.id!=='n0'); renderAll()}"); clean()
-    p.click('.runcard [data-act="stopRun"]'); assert "book" not in ev("db.log.at(-1)")
+    p.click('#sbar button'); assert "book" not in ev("db.log.at(-1)")
 
     # 7. 0 で割らない（計画・まとめ・分析・README）
     assert ev("[plan(B('w')), bookSummary(B('w')), unitIds(B('w'))]") == [None, {"n": 0, "done": 0, "o": 0}, []]

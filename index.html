@@ -13,6 +13,7 @@
 <title>勉強管理</title>
 <style>
 :root{
+  --sb:calc(env(safe-area-inset-top) + 56px);   /* 上の勉強時間の高さ */
   --bg:#f5f5f7; --card:#fff; --fg:#1d1d1f; --sub:#6e6e73; --line:#e5e5ea;
   --o:#1f9d55; --x:#e0342f; --t:#e8a400; --run:#0a84ff; --good:#0ca30c;
   /* 科目の色（カテゴリ色・固定の順番） */
@@ -35,7 +36,7 @@ a{color:var(--run)}
 select{padding:8px; border-radius:10px; border:1px solid var(--line); background:var(--card); font-size:16px}
 
 /* 画面 */
-.view{display:none; padding:calc(env(safe-area-inset-top) + 12px) 14px calc(env(safe-area-inset-bottom) + 150px)}
+.view{display:none; padding:calc(var(--sb) + 12px) 14px calc(env(safe-area-inset-bottom) + 150px)}
 .view.show{display:block}
 h1.ttl{font-size:26px; margin:4px 2px 12px}
 h2{font-size:15px; margin:22px 4px 8px; color:var(--sub); font-weight:600}
@@ -61,8 +62,6 @@ h2{font-size:15px; margin:22px 4px 8px; color:var(--sub); font-weight:600}
 .subjbtns{display:grid; grid-template-columns:repeat(2,1fr); gap:8px}
 .subjbtn{display:flex; align-items:center; gap:8px; padding:14px 12px; border-radius:12px; border:1px solid var(--line); background:var(--card); font-size:16px; font-weight:600; text-align:left}
 .subjbtn .pl{margin-left:auto; color:var(--sub); font-size:14px}
-.runcard{display:flex; align-items:center; justify-content:space-between; background:var(--card); border:2px solid var(--run); border-radius:14px; padding:12px 14px}
-.runcard .big{color:var(--run)}
 .plan{background:var(--card); border-radius:12px; padding:12px; margin-bottom:8px}
 .plan .h{display:flex; justify-content:space-between; align-items:baseline; gap:8px}
 .plan .n{font-weight:700}
@@ -77,18 +76,21 @@ h2{font-size:15px; margin:22px 4px 8px; color:var(--sub); font-weight:600}
 #tabs button{flex:1; border:none; background:none; padding:6px 0; font-size:11px; color:var(--sub)}
 #tabs button b{display:block; font-size:20px; line-height:24px}
 #tabs button.on{color:var(--run)}
-#runbar{position:fixed; left:10px; right:10px; z-index:8; bottom:calc(env(safe-area-inset-bottom) + 66px); display:none;
-  align-items:center; gap:10px; background:var(--card); border:2px solid var(--run); border-radius:14px; padding:8px 8px 8px 14px; box-shadow:0 4px 16px rgba(0,0,0,.12)}
-#runbar.show{display:flex}
-#runbar .l{flex:1; min-width:0; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-#runbar .t{font-weight:700; color:var(--run); font-variant-numeric:tabular-nums; font-size:18px}
-#runbar button{border:none; border-radius:10px; background:var(--x); color:#fff; padding:8px 12px; font-weight:600}
+/* いちばん上の勉強時間（どの画面でも出る） */
+#sbar{position:fixed; left:0; right:0; top:0; z-index:25; height:var(--sb); padding:env(safe-area-inset-top) 10px 0 14px; display:flex; align-items:center; gap:10px;
+  background:var(--card); border-bottom:1px solid var(--line)}
+#sbar .l{flex:1; min-width:0} #sbar .n,#sbar .s{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#sbar .n{font-size:14px; font-weight:600} #sbar .s{font-size:12px; color:var(--sub); font-variant-numeric:tabular-nums; margin-top:1px} #sbar .s b{color:var(--run)}
+#sbar .t{display:none; font-size:22px; font-weight:700; color:var(--run); font-variant-numeric:tabular-nums}
+#sbar button{flex:none; border:none; border-radius:10px; background:#1f9d55; color:#fff; padding:9px 12px; font-size:14px; font-weight:600}
+#sbar.on{border-bottom:2px solid var(--run)} #sbar.on .t{display:block} #sbar.on button{background:var(--x)}
+#weeks{scroll-margin-top:calc(var(--sb) + 8px)}
 
 /* 重ねる画面 */
-.layer{position:fixed; inset:0; background:var(--bg); display:none; flex-direction:column; overflow-y:auto; -webkit-overflow-scrolling:touch}
+.layer{position:fixed; inset:var(--sb) 0 0; background:var(--bg); display:none; flex-direction:column; overflow-y:auto; -webkit-overflow-scrolling:touch}
 .layer.show{display:flex}
 #book,#recs{z-index:10} #detail,#ana{z-index:20} #form{z-index:30}
-.lhead{position:sticky; top:0; z-index:5; background:var(--bg); padding:calc(env(safe-area-inset-top) + 8px) 12px 8px; border-bottom:1px solid var(--line)}
+.lhead{position:sticky; top:0; z-index:5; background:var(--bg); padding:8px 12px 8px; border-bottom:1px solid var(--line)}
 .dnav{display:flex; justify-content:space-between; align-items:center; gap:8px}
 .dnav .mid{font-weight:700; flex:1; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .top{display:flex; gap:8px; align-items:center; margin-top:8px}
@@ -108,7 +110,6 @@ h2{font-size:15px; margin:22px 4px 8px; color:var(--sub); font-weight:600}
 .secrow{display:block; width:100%; text-align:left; background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:12px; padding:10px 14px; margin-bottom:6px; font:inherit}
 .secrow b{display:block; font-size:16px} .secrow span{font-size:13px; color:var(--sub)} .secrow em{color:var(--x); font-style:normal}
 .tile .seq,#dTitle .seq{font-weight:400; font-size:12px; color:var(--sub); margin-left:4px}
-.runcard .go{margin-top:2px; color:var(--run)}
 .tile{display:flex; align-items:center; justify-content:space-between; background:var(--card); border-radius:12px; padding:12px 16px; border:2px solid transparent}
 .tile .id{font-weight:700; font-size:17px}
 .tile .p{font-weight:600; color:var(--sub)}
@@ -132,7 +133,7 @@ h2{font-size:15px; margin:22px 4px 8px; color:var(--sub); font-weight:600}
   padding:8px 12px calc(env(safe-area-inset-bottom) + 8px); border-top:1px solid var(--line)}
 .lfoot .btn{flex:1; font-size:14px; padding:8px 4px}
 
-#detail{padding:calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 16px)}
+#detail{padding:8px 16px calc(env(safe-area-inset-bottom) + 16px)}
 .dsub{text-align:center; color:var(--sub); font-size:13px; margin-top:18px}
 .dtitle{font-size:34px; font-weight:800; text-align:center; margin-top:2px}
 .dsum{text-align:center; font-size:15px; color:var(--sub); margin-top:4px} .dsum b{color:var(--fg); font-size:20px; font-variant-numeric:tabular-nums; margin-left:4px}
@@ -145,7 +146,6 @@ h2{font-size:15px; margin:22px 4px 8px; color:var(--sub); font-weight:600}
 .circle.reset{background:var(--line)}
 .circle.start{background:#1f9d55; color:#fff}
 .circle.start.on{background:#e0342f}
-.runcard .circle{width:72px; height:72px; font-size:15px}
 .dmarks{display:flex; gap:12px; margin-top:auto}
 .dmemo{display:block; width:100%; box-sizing:border-box; margin:14px 0; padding:10px 12px; border-radius:12px; border:1px solid var(--line); background:var(--card); color:var(--fg); font:inherit; font-size:16px; line-height:1.5; resize:vertical}
 .tile .memo{font-size:11px; color:var(--sub); border:1px solid var(--line); border-radius:6px; padding:1px 5px}
@@ -210,6 +210,7 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 .rec .tm{flex:none; width:88px; font-size:13px; color:var(--sub); font-variant-numeric:tabular-nums}
 .rec .nm{flex:1; min-width:0; overflow-wrap:anywhere; line-height:1.4} .rec .q{font-size:13px; color:var(--sub); padding-left:16px}
 .rec .ms{flex:none; font-variant-numeric:tabular-nums; text-align:right}
+.rec.grp{border-bottom:none; padding-bottom:4px; font-weight:600} .rec.grp .tm{font-weight:400; white-space:nowrap} .rec.sub{min-height:40px; padding:7px 12px; font-size:14px; color:var(--sub)} .rec.sub .nm{padding-left:16px}
 .rec.fix .nm,.rec.fix .ms{color:var(--sub)}
 #undo{position:fixed; z-index:25; left:14px; right:14px; bottom:calc(env(safe-area-inset-bottom) + 16px); display:none; align-items:center; justify-content:space-between;
   background:var(--fg); color:var(--bg); border-radius:14px; padding:8px 8px 8px 16px; font-size:15px}
@@ -219,7 +220,7 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 /* 入力フォーム */
 .frow{display:flex; gap:8px} #form .frow label{flex:1; min-width:0}
 #form .frow input,#form .frow select{min-width:0; -webkit-appearance:none; appearance:none}
-#form{background:rgba(0,0,0,.35); justify-content:flex-end}
+#form{top:0; background:rgba(0,0,0,.35); justify-content:flex-end}
 .tpicks{display:flex; gap:8px; margin:14px 0 8px}
 .tpick{flex:1; display:flex; align-items:center; gap:4px}
 .tpick select{flex:1; font-size:28px; font-weight:700; text-align:center; text-align-last:center; padding:10px 4px; font-variant-numeric:tabular-nums}
@@ -262,7 +263,7 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 <section class="view" id="v-log"></section>
 <section class="view" id="v-set"></section>
 
-<div id="runbar"><div class="l" id="runLabel" data-act="openRun"></div><div class="t" data-live="run"></div><button data-act="stopRun">ストップ</button></div>
+<div id="sbar"><div class="l" data-act="barTap"><div class="n"></div><div class="s"></div></div><div class="t" data-live="run"></div><button data-act="barGo"></button></div>
 <nav id="tabs">
   <button data-act="tab" data-tab="home"><b>⌂</b>ホーム</button>
   <button data-act="tab" data-tab="books"><b>▤</b>教材</button>
@@ -338,6 +339,6 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 <div class="toast" id="toast"></div>
 <input type="file" id="bkFile" accept=".json,application/json" style="display:none">
 
-<script src="app.js?v=20261222125956" id="appjs"></script>
+<script src="app.js?v=20261222141653" id="appjs"></script>
 </body>
 </html>

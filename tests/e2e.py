@@ -79,7 +79,7 @@ with sync_playwright() as pw:
     # 3. 問題のストップウォッチと ○×△
     p.click('.tile[data-q="s6"]'); p.click('#startQ'); p.wait_for_timeout(1200)
     assert ev(p, "db.running.q") == "s6"
-    p.click('.dm.o'); assert ev(p, "db.running") is None, "印を付けたら止まる"
+    p.click('.dm.o'); assert ev(p, "db.running.type") == "free", "印を付けたら問題は止まり、勉強時間は続く"
     it = ev(p, "db.books[0].rounds[0].items.s6"); assert it["m"] == "o" and it["t"] >= 1000 and it["at"]
     p.click('[data-act="resetQ"]'); assert ev(p, "db.books[0].rounds[0].items.s6.t") == 0
     # 小問に分ける → (1) に移る
@@ -97,13 +97,13 @@ with sync_playwright() as pw:
     p.click('#dSplit'); shot(p, "splitsheet"); p.click('#form [data-act="splitTo"][data-k="3"]'); assert ev(p, "openQ") == "s6-1"
     # 計測中に別の問題に移ったら、前の問題は止まる（二重に進まない）
     p.click('#startQ'); p.wait_for_timeout(1100); assert ev(p, "db.running.q") == "s6-1"
-    p.click('.part[data-q="s6-2"]'); assert ev(p, "db.running") is None, "小問を切り替えたら止まる"
+    p.click('.part[data-q="s6-2"]'); assert ev(p, "db.running.type") == "free", "小問を切り替えたら止まる"
     assert ev(p, "db.books[0].rounds[0].items['s6-1'].t") >= 1000 and ev(p, "openQ") == "s6-2"
-    p.click('#startQ'); p.click('[data-act="nextQ"]'); assert ev(p, "db.running") is None and ev(p, "openQ") == "s6-3", "次へで止まる"
+    p.click('#startQ'); p.click('[data-act="nextQ"]'); assert ev(p, "db.running.type") == "free" and ev(p, "openQ") == "s6-3", "次へで止まる"
     p.click('#startQ'); p.click('[data-act="closeDetail"]'); assert ev(p, "db.running.q") == "s6-3", "一覧に戻るだけなら止めない"
     p.click('.tile.running'); assert ev(p, "db.running.q") == "s6-3" and ev(p, "openQ") == "s6-3", "計測中の問題を開き直しても止めない"
     p.click('[data-act="closeDetail"]'); p.click('.tile[data-q="s7"]')
-    assert ev(p, "db.running") is None and ev(p, "openQ") == "s7", "一覧から別の問題を開いたら止まる"
+    assert ev(p, "db.running.type") == "free" and ev(p, "openQ") == "s7", "一覧から別の問題を開いたら止まる"
     # 時間を手で直す（時間・分・秒を選ぶ。: は打たない）
     p.click('#watch'); assert ev(p, "!!$('#tM')")
     p.select_option('#tM', '3'); p.select_option('#tS', '25'); p.click('[data-act="timeOk"]')
@@ -121,10 +121,10 @@ with sync_playwright() as pw:
     shot(p, "book")
     p.click('[data-act="openAna"]'); shot(p, "ana"); p.click('[data-act="closeAna"]'); p.click('[data-act="closeBook"]')
 
-    # 3b. 開き直したあと、ホームの計測中のカードをタップすると計測中の問題に戻る
+    # 3b. 開き直したあと、上のバーをタップすると計測中の問題に戻る
     p.click('.book'); p.click('.tile[data-q="s9"]'); p.click('#startQ'); p.reload()
     assert ev(p, "tab") == "home" and ev(p, "openQ") is None
-    p.click('.runcard .hint'); assert ev(p, "tab") == "books" and ev(p, "openQ") == "s9" and ev(p, "$('#detail').classList.contains('show')")
+    p.click('#sbar .l'); assert ev(p, "tab") == "books" and ev(p, "openQ") == "s9" and ev(p, "$('#detail').classList.contains('show')")
     assert ev(p, "db.running.q") == "s9", "開くだけで止めない"
     p.click('#startQ'); p.click('[data-act="closeDetail"]'); p.click('[data-act="closeBook"]')
 
@@ -174,7 +174,7 @@ with sync_playwright() as pw:
 
     # 4. 問題なしの勉強（科目タイマー）と手入力
     p.click('#tabs [data-tab="home"]'); p.click('.subjbtn >> nth=1'); p.wait_for_timeout(1100)
-    assert ev(p, "db.running.type") == "free"; p.click('.runcard [data-act="stopRun"]')
+    assert ev(p, "db.running.type") == "free"; p.click('#sbar button'); assert ev(p, "db.running") is None
     p.click('#tabs [data-tab="log"]'); p.click('[data-act="addManual"]')
     p.fill('#form input[data-i="3"]', '45'); p.click('[data-f="ok"]')
     assert ev(p, "db.log.some(l=>l.manual && l.ms===45*60000)")
