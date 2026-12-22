@@ -179,7 +179,7 @@ with sync_playwright() as pw:
     p.click('#tabs [data-tab="log"]'); p.click('[data-act="addManual"]')
     p.fill('#form input[data-i="3"]', '45'); p.click('[data-f="ok"]')
     assert ev(p, "db.log.some(l=>l.manual && l.ms===45*60000)")
-    p.click('.chart .col >> nth=13'); assert "合計" in p.inner_text('#tip')
+    p.click('.chart .col >> nth=6'); assert "合計" in p.inner_text('#tip')
     shot(p, "log")
 
     # 4b. 今週の目標（変えても前の週の目標は変わらない）

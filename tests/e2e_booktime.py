@@ -51,7 +51,18 @@ with sync_playwright() as pw:
     assert "4時間0分" in p.inner_text('.bt.sum') and "ちがいます" in p.inner_text('#v-log'), "マイナスの教材は出さず、断りを出す"
     assert p.locator('.bt .bar').first.evaluate("e=>getComputedStyle(e).backgroundColor") == ev("()=>{const d=document.createElement('i'); d.style.color='var(--c1)'; document.body.append(d); const c=getComputedStyle(d).color; d.remove(); return c}"), "科目の色"
     hs = ev("[...document.querySelectorAll('#v-log h2')].map(x=>x.firstChild.textContent.trim())")
-    i = hs.index("教材ごとの勉強時間"); assert hs[i - 1] == "日ごとの勉強時間" and hs[i + 1] == "週ごとの目標と結果", hs
+    i = hs.index("教材ごとの勉強時間"); assert hs[i - 1] == "勉強時間のグラフ" and hs[i + 1] == "週ごとの目標と結果", hs
+    # スタプラと同じ棒グラフ: 7 本ずつ、日・週・月、前の期間へ。棒の合計は記録と同じ
+    for u, step in (("d", 1), ("w", 7), ("m", 0)):
+        p.click(f'[data-act="chartUnit"][data-k="{u}"]'); assert p.locator('.chart .col').count() == 7
+        assert p.locator('.cnav button >> nth=1').is_disabled()
+        r = p.evaluate("()=>{ const m=studyByDay(), b=chartBars(), o=chartBars(1); return {end:b[6].z>=today()&&b[6].k<=today(), join:addDays(o[6].z,1)===b[0].k&&b.every((x,i)=>!i||addDays(b[i-1].z,1)===x.k), sum:b.map(x=>Math.floor(rangeTotal(m,x.k,x.z)/60000))}; }")
+        assert r["end"] and r["join"], (u, r)
+        txt = p.evaluate("[...document.querySelectorAll('.chart .col')].map(g=>{ let n=0; g.querySelectorAll('text:not(.dl)').forEach(t=>{ const v=parseInt(t.textContent); n+=t.textContent.endsWith('時間')?v*60:v; }); return n; })")
+        assert txt == r["sum"], (u, txt, r["sum"])
+    p.evaluate("()=>{ window._l=db.log; db.log=[...db.log,{d:Date.now()-9*864e5,ms:36e5,sub:db.subjects[0].id}]; }"); p.click('[data-act="chartUnit"][data-k="d"]')
+    p.click('.cnav button >> nth=0'); assert p.evaluate("chartBack") == 1 and "1時間" in p.text_content('.chart svg'); p.click('.cnav button >> nth=1'); assert p.evaluate("chartBack") == 0
+    p.evaluate("()=>{ db.log=window._l; renderAll(); }")
     p.click('[data-act="bookSpan"][data-k="week"]'); assert [x[1:] for x in rows()] == want
     p.click('[data-act="bookSpan"][data-k="all"]'); got = rows()
     assert [x[1:] for x in got] == [["7時間0分", "64%"], ["2時間0分", "18%"], ["1時間0分", "9%"], ["1時間0分", "9%"]], got

@@ -500,7 +500,7 @@ function renderAna(){
 }
 
 /* ---------- 記録（勉強時間） ---------- */
-let chartDays = 14, chartSel = null, weeksShown = 8;
+let chartUnit = 'd', chartBack = 0, chartSel = null, weeksShown = 8;
 let bookSpan = 'month', bookAll = false;   // 教材ごとの勉強時間: 期間と、全部出すか
 const BOOK_ROWS = 10;
 function bookTimeSection(){
@@ -525,15 +525,7 @@ function renderLog(){
     h += `<div class="card"><div class="k">${k}</div><div class="v">${fmtH(rangeTotal(m, a, z))}</div></div>`);
   h += '</div>';
   // グラフ
-  const keys = Array.from({length:chartDays}, (_, i) => addDays(t, i - chartDays + 1));
-  const subs = db.subjects.filter(s => keys.some(k => (m[k] || {})[s.id] > 0));
-  const other = keys.some(k => Object.keys(m[k] || {}).some(id => !S(id) && m[k][id] > 0));
-  h += `<h2 style="display:flex; justify-content:space-between; align-items:center">日ごとの勉強時間
-    <span><button class="btn sm${chartDays === 14 ? ' primary' : ''}" data-act="chartDays" data-n="14">2週間</button>
-    <button class="btn sm${chartDays === 28 ? ' primary' : ''}" data-act="chartDays" data-n="28">4週間</button></span></h2>`;
-  h += '<div class="chart">' + chartSvg(m, keys, subs, other) + `<div class="tip" id="tip">${tipText(m, chartSel && keys.includes(chartSel) ? chartSel : t)}</div>`;
-  if(subs.length + (other ? 1 : 0) >= 2) h += '<div class="legend">' + subs.map(s => `<span>${dot(s.id)}${esc(s.name)}</span>`).join('') + (other ? `<span>${dot(null)}その他</span>` : '') + '</div>';
-  h += '</div><div class="hint" style="margin:4px">棒をタップすると、その日の内訳が出ます</div>';
+  h += '<h2>勉強時間のグラフ</h2>' + chartSection(m);
   h += bookTimeSection();
   // 週ごとの目標と結果（新しい順）
   const first = Object.keys(m).filter(k => sumObj(m[k]) > 0).sort()[0];
@@ -564,39 +556,51 @@ function renderLog(){
   h += '<div class="hint" style="margin:8px 4px">問題のストップウォッチと「問題なしで勉強」の時間が、ここに自動で入ります</div>';
   $('#v-log').innerHTML = h;
 }
-function chartSvg(m, keys, subs, other){
-  const W = 360, H = 190, L = 30, Bt = 20, T = 8, n = keys.length, cw = (W - L - 4) / n, bw = Math.max(6, Math.min(16, cw * .62));
-  const tot = keys.map(k => Math.max(0, sumObj(m[k])));
-  const maxH = Math.max(1, Math.ceil(Math.max(...tot) / 3.6e6));
-  const step = maxH <= 4 ? 1 : maxH <= 8 ? 2 : 3, top = Math.ceil(maxH / step) * step;
+// スタプラと同じ形: 日・週・月ごとに 7 本ずつ。chartBack = 何画面分さかのぼったか
+function chartBars(back = chartBack){
+  const t = today();
+  return Array.from({length:7}, (_, i) => { const n = i - 6 - back * 7;
+    if(chartUnit === 'd'){ const k = addDays(t, n), d = kd(k); return {k, z:k, a:md(k), b:WD[d.getDay()], name:dayLabel(k)}; }
+    if(chartUnit === 'w'){ const k = addDays(weekStart(t), n * 7); return {k, z:addDays(k, 6), a:md(k), b:'月', name:weekLabel(k)}; }
+    const d = kd(t.slice(0, 8) + '01'); d.setMonth(d.getMonth() + n); const k = dayKey(d); d.setMonth(d.getMonth() + 1);
+    return {k, z:addDays(dayKey(d), -1), a:Number(k.slice(5, 7)) + '月', b:'', name:`${k.slice(0, 4)}年${Number(k.slice(5, 7))}月`}; });
+}
+function chartSection(m){
+  const bars = chartBars(), first = Object.keys(m).filter(k => sumObj(m[k]) > 0).sort()[0], jp = k => `${k.slice(0, 4)}年${Number(k.slice(5, 7))}月${Number(k.slice(8))}日`;
+  bars.forEach(b => { b.d = {}; }); Object.keys(m).forEach(k => { const b = bars.find(x => k >= x.k && k <= x.z); if(b) Object.entries(m[k]).forEach(([id, v]) => { b.d[id] = (b.d[id] || 0) + v; }); });
+  const subs = db.subjects.filter(s => bars.some(b => b.d[s.id] > 0)), other = bars.some(b => Object.keys(b.d).some(id => !S(id) && b.d[id] > 0));
+  const sel = bars.find(b => b.k === chartSel) || bars[6], more = first && first < bars[0].k;
+  let h = '<div class="chart"><div class="cseg">' + [['d', '日'], ['w', '週'], ['m', '月']].map(([k, n]) => `<button class="${chartUnit === k ? 'on' : ''}" data-act="chartUnit" data-k="${k}">${n}</button>`).join('') + '</div>';
+  h += `<div class="cnav"><button data-act="chartMove" data-n="1" aria-label="前の期間"${more ? '' : ' disabled'}>‹</button><span>${jp(bars[0].k)}〜${jp(bars[6].z)}</span><button data-act="chartMove" data-n="-1" aria-label="次の期間"${chartBack ? '' : ' disabled'}>›</button></div>`;
+  h += chartSvg(bars, subs, other, sel.k) + `<div class="tip" id="tip">${tipText(sel)}</div>`;
+  if(subs.length + (other ? 1 : 0) >= 2) h += '<div class="legend">' + subs.map(s => `<span>${dot(s.id)}${esc(s.name)}</span>`).join('') + (other ? `<span>${dot(null)}その他</span>` : '') + '</div>';
+  return h + '</div><div class="hint" style="margin:4px">棒をタップすると、教材ごとの時間が出ます</div>';
+}
+function chartSvg(bars, subs, other, sel){
+  const W = 360, H = 236, L = 40, Bt = 32, T = 32, cw = (W - L) / 7, bw = 27;
+  const tot = bars.map(b => Math.max(0, sumObj(b.d))), maxH = Math.max(1, Math.max(...tot) / 3.6e6);
+  const step = [1, 2, 5, 10, 20, 30, 50, 100, 200].find(x => maxH / x <= 5) || 500, top = Math.ceil(maxH / step) * step;
   const y = v => T + (H - T - Bt) * (1 - v / (top * 3.6e6));
-  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="日ごとの勉強時間">`;
-  for(let v = 0; v <= top; v += step) s += `<line class="gl" x1="${L}" x2="${W}" y1="${y(v*3.6e6)}" y2="${y(v*3.6e6)}"/><text x="${L - 4}" y="${y(v*3.6e6) + 3}" text-anchor="end">${v}h</text>`;
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="勉強時間のグラフ">`;
+  for(let v = 0; v <= top; v += step) s += `<line class="gl" x1="${L}" x2="${W}" y1="${y(v*3.6e6)}" y2="${y(v*3.6e6)}"/><text class="ax" x="${L - 4}" y="${y(v*3.6e6) + 3}" text-anchor="end">${v ? v + '時間' : '0分'}</text>`;
   const order = subs.map(x => x.id); if(other) order.push('__other');
-  keys.forEach((k, i) => {
-    const x0 = L + i * cw, bx = x0 + (cw - bw) / 2, d = m[k] || {};
-    const vals = order.map(id => id === '__other' ? Object.keys(d).filter(z => !S(z)).reduce((a, z) => a + Math.max(0, d[z]), 0) : Math.max(0, d[id] || 0));
-    s += `<g class="col${chartSel === k ? ' sel' : ''}" data-act="chartSel" data-k="${k}"><rect class="hit" x="${x0}" y="${T}" width="${cw}" height="${H - T - Bt}" fill="transparent" rx="4"/>`;
-    let acc = 0; const segs = [];
-    vals.forEach((v, j) => { if(v <= 0) return; segs.push({j, a:acc, b:acc + v}); acc += v; });
-    segs.forEach((g, idx) => {
-      const y1 = y(g.b), y0 = y(g.a), last = idx === segs.length - 1;
-      let hgt = y0 - y1 - (last ? 0 : 2); if(hgt < .5) return;    // 2px のすき間
-      const col = order[g.j] === '__other' ? 'var(--c8)' : subColor(order[g.j]);
-      if(last && hgt > 4){ const r = 4;   // 一番上だけ角を丸める
-        s += `<path d="M${bx},${y0} V${y1 + r} Q${bx},${y1} ${bx + r},${y1} H${bx + bw - r} Q${bx + bw},${y1} ${bx + bw},${y1 + r} V${y0} Z" style="fill:${col}"/>`;
-      } else s += `<rect x="${bx}" y="${y0 - hgt}" width="${bw}" height="${hgt}" style="fill:${col}"/>`;
-    });
-    if(n <= 14 || i % 2 === (n - 1) % 2)   // 4週間のときは1日おきに日付
-      s += `<text x="${x0 + cw/2}" y="${H - 6}" text-anchor="middle"${k === today() ? ' style="font-weight:700; fill:var(--fg)"' : ''}>${kd(k).getDate()}</text>`;
-    s += '</g>';
+  bars.forEach((b, i) => {
+    const x0 = L + i * cw, bx = x0 + (cw - bw) / 2, mid = x0 + cw / 2;
+    s += `<g class="col${sel === b.k ? ' sel' : ''}" data-act="chartSel" data-k="${b.k}"><rect class="hit" x="${x0}" y="0" width="${cw}" height="${H}" fill="transparent" rx="6"/>`;
+    let acc = 0;
+    order.forEach(id => { const v = id === '__other' ? Object.keys(b.d).filter(z => !S(z)).reduce((a, z) => a + Math.max(0, b.d[z]), 0) : Math.max(0, b.d[id] || 0); if(v <= 0) return;
+      const y0 = y(acc), y1 = y(acc + v), gap = acc && y0 - y1 > 3 ? 1 : 0; acc += v;    // 科目の境目に 1px のすき間
+      s += `<rect class="b" x="${bx}" y="${y1}" width="${bw}" height="${Math.max(0, y0 - y1 - gap)}" style="fill:${id === '__other' ? 'var(--c8)' : subColor(id)}"/>`; });
+    const min = Math.floor(tot[i] / 60000), hh = Math.floor(min / 60), ty = y(acc) - 5;
+    if(min) s += (hh ? `<text x="${mid}" y="${ty - 11}" text-anchor="middle">${hh}時間</text>` : '') + `<text x="${mid}" y="${ty}" text-anchor="middle">${min % 60}分</text>`;
+    s += `<text class="dl" x="${mid}" y="${H - 18}" text-anchor="middle">${b.a}</text><text class="dl" x="${mid}" y="${H - 5}" text-anchor="middle">${b.b}</text></g>`;
   });
   return s + '</svg>';
 }
-function tipText(m, k){
-  const d = m[k] || {}, tot = Math.max(0, sumObj(d));
-  const parts = Object.entries(d).filter(([, v]) => v >= 60000).map(([id, v]) => `${dot(S(id) ? id : null)}${esc(subName(id))} ${fmtH(v)}`);
-  return `<b>${dayLabel(k)}　合計 ${fmtH(tot)}</b><br>${parts.length ? parts.join('　') : '<span class="hint">勉強の記録はありません</span>'}`;
+function tipText(b){
+  const {rows, total} = bookRows(b.k, b.z), show = rows.slice(0, 6);
+  return `<b>${b.name}　合計 ${fmtH(total)}</b>` + (rows.length ? show.map(x => `<div class="tl"><span>${dot(x.b ? x.b.subjectId : null)}${x.b ? esc(x.b.name) : '教材なし'}</span><span>${fmtH(x.ms)}</span></div>`).join('')
+    + (rows.length > 6 ? `<div class="hint">ほか ${rows.length - 6} 冊</div>` : '') : '<br><span class="hint">勉強の記録はありません</span>');
 }
 
 /* ---------- 1件ずつの記録（log の行を見る・直す・消す） ---------- */
@@ -1180,8 +1184,9 @@ const ACT = {
     db = JSON.parse(u.prev); save(); renderAll(); toast('元に戻しました'); },
   bookSpan(d){ bookSpan = d.k; bookAll = false; renderAll(); },
   moreBooks(){ bookAll = !bookAll; renderAll(); },
-  chartDays(d){ chartDays = Number(d.n); renderAll(); },
-  chartSel(d){ chartSel = d.k; document.querySelectorAll('.chart .col').forEach(g => g.classList.toggle('sel', g.dataset.k === d.k)); $('#tip').innerHTML = tipText(studyByDay(), d.k); },
+  chartUnit(d){ chartUnit = d.k; chartBack = 0; chartSel = null; renderAll(); },
+  chartMove(d){ chartBack = Math.max(0, chartBack + Number(d.n)); chartSel = null; renderAll(); },
+  chartSel(d){ chartSel = d.k; document.querySelectorAll('.chart .col').forEach(g => g.classList.toggle('sel', g.dataset.k === d.k)); const b = chartBars().find(x => x.k === d.k); if(b) $('#tip').innerHTML = tipText(b); },
   syncNow(){ Sync.sync(true); },
   async syncSetup(){ const c = Sync.cfg;
     const v = await form('GitHub に保存する設定', [
