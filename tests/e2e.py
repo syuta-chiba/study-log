@@ -79,7 +79,7 @@ with sync_playwright() as pw:
     # 3. 問題のストップウォッチと ○×△
     p.click('.tile[data-q="s6"]'); p.click('#startQ'); p.wait_for_timeout(1200)
     assert ev(p, "db.running.q") == "s6"
-    p.click('.dm.o'); assert ev(p, "db.running.type") == "free", "印を付けたら問題は止まり、勉強時間は続く"
+    p.click('.dm.o'); assert ev(p, "db.running") is None and not ev(p, "db.sw"), "印を付けたら止まる。ストップウォッチは勝手に動かない"
     it = ev(p, "db.books[0].rounds[0].items.s6"); assert it["m"] == "o" and it["t"] >= 1000 and it["at"]
     p.click('[data-act="resetQ"]'); assert ev(p, "db.books[0].rounds[0].items.s6.t") == 0
     # 小問に分ける → (1) に移る
@@ -97,18 +97,18 @@ with sync_playwright() as pw:
     p.click('#dSplit'); shot(p, "splitsheet"); p.click('#form [data-act="splitTo"][data-k="3"]'); assert ev(p, "openQ") == "s6-1"
     # 計測中に別の問題に移ったら、前の問題は止まる（二重に進まない）
     p.click('#startQ'); p.wait_for_timeout(1100); assert ev(p, "db.running.q") == "s6-1"
-    p.click('.part[data-q="s6-2"]'); assert ev(p, "db.running.type") == "free", "小問を切り替えたら止まる"
+    p.click('.part[data-q="s6-2"]'); assert ev(p, "db.running") is None, "小問を切り替えたら止まる"
     assert ev(p, "db.books[0].rounds[0].items['s6-1'].t") >= 1000 and ev(p, "openQ") == "s6-2"
-    p.click('#startQ'); p.click('[data-act="nextQ"]'); assert ev(p, "db.running.type") == "free" and ev(p, "openQ") == "s6-3", "次へで止まる"
+    p.click('#startQ'); p.click('[data-act="nextQ"]'); assert ev(p, "db.running") is None and ev(p, "openQ") == "s6-3", "次へで止まる"
     p.click('#startQ'); p.click('[data-act="closeDetail"]'); assert ev(p, "db.running.q") == "s6-3", "一覧に戻るだけなら止めない"
     p.click('.tile.running'); assert ev(p, "db.running.q") == "s6-3" and ev(p, "openQ") == "s6-3", "計測中の問題を開き直しても止めない"
     p.click('[data-act="closeDetail"]'); p.click('.tile[data-q="s7"]')
-    assert ev(p, "db.running.type") == "free" and ev(p, "openQ") == "s7", "一覧から別の問題を開いたら止まる"
+    assert ev(p, "db.running") is None and ev(p, "openQ") == "s7", "一覧から別の問題を開いたら止まる"
     # 時間を手で直す（時間・分・秒を選ぶ。: は打たない）
     p.click('#watch'); assert ev(p, "!!$('#tM')")
     p.select_option('#tM', '3'); p.select_option('#tS', '25'); p.click('[data-act="timeOk"]')
     assert ev(p, "db.books[0].rounds[0].items.s7.t") == 205000 and ev(p, "$('#watch').textContent") == "3:25"
-    assert ev(p, "db.log.filter(l=>l.q==='s7' && l.fix).reduce((a,l)=>a+l.ms,0)") == 205000, "勉強時間も直す"
+    assert ev(p, "db.log.length") == 4, "問題の時間は、勉強時間に入れない"
     p.click('#watch'); assert ev(p, "$('#tM').value") == "3" and ev(p, "$('#tS').value") == "25"
     shot(p, "timepick"); p.click('[data-sheet="close"]'); assert ev(p, "db.books[0].rounds[0].items.s7.t") == 205000
     p.click('#watch'); p.click('[data-act="timeZero"]'); assert ev(p, "db.books[0].rounds[0].items.s7.t") == 0
@@ -124,7 +124,7 @@ with sync_playwright() as pw:
     # 3b. 開き直したあと、上のバーをタップすると計測中の問題に戻る
     p.click('.book'); p.click('.tile[data-q="s9"]'); p.click('#startQ'); p.reload()
     assert ev(p, "tab") == "home" and ev(p, "openQ") is None
-    p.click('#sbar .l'); assert ev(p, "tab") == "books" and ev(p, "openQ") == "s9" and ev(p, "$('#detail').classList.contains('show')")
+    p.click('#sbar'); p.click('[data-act="openRun"]'); assert ev(p, "tab") == "books" and ev(p, "openQ") == "s9" and ev(p, "$('#detail').classList.contains('show')")
     assert ev(p, "db.running.q") == "s9", "開くだけで止めない"
     p.click('#startQ'); p.click('[data-act="closeDetail"]'); p.click('[data-act="closeBook"]')
 
@@ -166,15 +166,16 @@ with sync_playwright() as pw:
     assert "例題124〜例題266" in ev(p, "$('#bList .sec').textContent")
     assert ev(p, "$('.tile[data-q=\"82\"] .id').textContent").startswith("例題124") and ev(p, "$('.tile[data-q=\"81\"] .id').textContent").strip() == "81" and "82" in ev(p, "$('.tile[data-q=\"82\"] .id').textContent")
     p.click('.tile[data-q="224"]'); assert ev(p, "$('#dTitle').textContent").startswith("例題266")
-    p.click('#startQ'); assert "例題266" in ev(p, "runLabel()"); p.click('#startQ'); p.click('[data-act="closeDetail"]')
+    p.click('#startQ'); assert "例題266" in p.inner_text('#sbar'); p.click('#startQ'); p.click('[data-act="closeDetail"]')
     shot(p, "label")
     p.click('.sec'); p.fill('#form input[data-i="4"]', ''); p.click('[data-f="ok"]')
     assert ev(p, "$('.tile[data-q=\"82\"] .id').textContent").strip() == "82", "空にすると通し番号に戻る"
     p.click('[data-act="closeBook"]')
 
     # 4. 問題なしの勉強（科目タイマー）と手入力
-    p.click('#tabs [data-tab="home"]'); p.click('.subjbtn >> nth=1'); p.wait_for_timeout(1100)
-    assert ev(p, "db.running.type") == "free"; p.click('#sbar button'); assert ev(p, "db.running") is None
+    p.click('#tabs [data-tab="home"]'); p.click('.subjbtn >> nth=1'); assert ev(p, "db.running") is None; n0 = ev(p, "db.log.length"); p.click('.swgo'); p.wait_for_timeout(1100)
+    assert ev(p, "!!db.sw.run"); ev(p, "db.sw.acc += 37*60000"); p.click('#swDone'); assert ev(p, "db.log.length") == n0, "完了だけでは入らない"
+    p.click('#swDone'); assert ev(p, "db.sw") is None and ev(p, "db.log.at(-1).ms") == 37 * 60000
     p.click('#tabs [data-tab="log"]'); p.click('[data-act="addManual"]')
     p.fill('#form input[data-i="3"]', '45'); p.click('[data-f="ok"]')
     assert ev(p, "db.log.some(l=>l.manual && l.ms===45*60000)")
@@ -194,9 +195,9 @@ with sync_playwright() as pw:
     assert p.locator('.week').count() == 4 and p.locator('.week .ring').count() == 3, "目標がない週は輪を出さない"
     assert [x.split()[0] for x in p.locator('.week .ring').all_text_contents()] == ["0%", "120%", "30%"]
     assert ev(p, "[0,9,10,41,89,90,100,250].map(x=>weekCol(x).slice(-2,-1)).join('')") == "00148999", "10% ごとに色が変わる"
-    ev(p, "()=>{ const s=db.subjects[0].id; startFree(s); db.running.start-=61000; tab='home'; renderAll(); }"); p.wait_for_timeout(400)
-    assert "1分" in p.inner_text('.wgoal .res'), "計測中も増える"
-    ev(p, "k=>{ db.running=null; [db.log, db.weekGoals]=JSON.parse(k); save(); renderAll(); }", keep)
+    was = p.inner_text('.week >> nth=0'); ev(p, "()=>{ swSel={sub:db.subjects[0].id}; swStart(); db.sw.acc=61000; tab='home'; renderAll(); }"); p.wait_for_timeout(300)
+    assert "0分" in p.inner_text('.wgoal .res'), "記録するまで入らない"
+    ev(p, "k=>{ db.running=db.sw=null; [db.log, db.weekGoals]=JSON.parse(k); save(); renderAll(); }", keep)
     shot(p, "goal")
 
     # 5. GitHub に保存（間違ったトークン → 正しいトークン）

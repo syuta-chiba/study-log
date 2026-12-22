@@ -84,26 +84,20 @@ with sync_playwright() as pw:
     p.click('[data-act="closeRecs"]'); p.click('table.days tr[data-k] >> nth=1')
     assert p.get_attribute('.recday >> nth=0', 'data-k') == day(2); p.click('[data-act="newerRecs"]'); assert p.locator('.recday').count() == 2
 
-    # 2. 問題の記録: 長さを変えると、その回の問題の時間も同じだけ変わる。直しの行は増えない・印は変わらない
+    # 2. 前の版の問題の記録: 直しても消しても、問題の時間と印は変わらない
     n = ev(p, "db.log.length"); row(p, 0)     # r がなくても回が 1 つなら 1 回目
     assert p.locator('#form select').count() == 3, "科目と教材は変えられない"
     shot(p, "edit-q-light"); pick(p, 3, "25"); ok(p)
-    assert T(p, "one", 0, "s1") == 35 * MIN and ev(p, "db.log[0].ms") == 25 * MIN and ev(p, "db.log.length") == n and total(p) == before + 300
+    assert T(p, "one", 0, "s1") == 30 * MIN and ev(p, "db.log[0].ms") == 25 * MIN and ev(p, "db.log.length") == n and total(p) == before + 300
     assert ev(p, "B('one').rounds[0].items.s1.m") == "o" and ev(p, "db.log[0].d") == at(2, 10)
-    row(p, 0); fill(p, 0, day(3)); fill(p, 1, "08:15"); ok(p)
-    assert ev(p, "db.log[0].d") == at(3, 8, 15) and T(p, "one", 0, "s1") == 35 * MIN, "日時だけなら問題の時間は同じ"
+    row(p, 0); fill(p, 5, '符号'); fill(p, 0, day(3)); fill(p, 1, "08:15"); ok(p)
+    assert ev(p, "db.log[0].d") == at(3, 8, 15) and ev(p, "db.log[0].note") == '符号' and '符号' in p.inner_text('.rec[data-i="0"]')
     # 消す → 元に戻す → 消す
     row(p, 1); p.click('#form [data-f="del"]'); assert "10分" in p.dialogs[-1]
-    assert T(p, "one", 0, "s1") == 25 * MIN and ev(p, "db.log.length") == n - 1 and total(p) == before + 300 - 600; shot(p, "undo-light")
-    p.click('[data-act="undoRec"]'); assert T(p, "one", 0, "s1") == 35 * MIN and ev(p, "db.log.length") == n and total(p) == before + 300
+    assert T(p, "one", 0, "s1") == 30 * MIN and ev(p, "db.log.length") == n - 1 and total(p) == before + 300 - 600; shot(p, "undo-light")
+    p.click('[data-act="undoRec"]'); assert ev(p, "db.log.length") == n and total(p) == before + 300
     row(p, 1); p.click('#form [data-f="del"]'); ev(p, "()=>{ db.goalMin=60; db.updatedAt=0; save(); db.updatedAt++; }"); p.click('[data-act="undoRec"]')
     assert ev(p, "db.log.length") == n - 1 and ev(p, "db.goalMin") == 60, "あとから変わっていたら戻さない"
-    # どの回か分からない行: 問題の時間はそのまま、そう書いてある
-    load(p, base()); p.click('#v-log [data-act="openRecs"] >> nth=0')
-    row(p, 3); assert "どの回の記録か分からない" in p.inner_text('#form'); p.click('#form [data-f="del"]')
-    assert T(p, "two", 0, "3") == 5 * MIN and T(p, "two", 1, "3") == 8 * MIN and total(p) == before - 300
-    row(p, 3); assert "2回目" in p.inner_text('#form'); pick(p, 3, "2"); ok(p); assert T(p, "two", 1, "3") == 2 * MIN and T(p, "two", 0, "3") == 5 * MIN
-
     # 3. 問題なしの記録: 科目・教材・日時・長さ
     load(p, base()); p.click('#v-log [data-act="openRecs"] >> nth=0'); row(p, 6); shot(p, "edit-free-light")
     assert ev(p, "$('#form [data-i=\"1\"]').value") == "tan"; pick(p, 0, "ma")
@@ -122,27 +116,11 @@ with sync_playwright() as pw:
     pick(p, 4, "24"); pick(p, 5, "1"); ok(p); assert isopen(p), "24 時間をこえる"
     p.click('#form [data-f="cancel"]'); assert ev(p, "JSON.stringify(db.log)") == keep
 
-    # 4. リセット・手直しのあと / 小問 / 回の削除でも、記録と問題の時間がずれない
-    ev(p, "()=>{ db.log=[]; const b=B('one'); b.rounds[0].items={}; bookId='one'; openQ='s5'; }")
-    run = lambda m: ev(p, "m=>{ const b=B(bookId); startQ(b,b.cur,openQ); db.running.start-=m*60000; stopRun(); }", m)
-    qsum = lambda: ev(p, "db.log.filter(l=>l.q&&l.r>=0).reduce((a,l)=>a+l.ms,0)") // 1000
-    t5 = lambda q="s5": (T(p, bookid(), ev(p, "B(bookId).cur"), q) or 0) // 1000
-    bookid = lambda: ev(p, "bookId")
-    delete = lambda i: ev(p, "i=>{ const l=db.log[i]; recShift(l,-l.ms); db.log=db.log.filter(x=>x!==l); save(); }", i)
-    run(5); assert ev(p, "db.log[0].r") == 0; ev(p, "ACT.resetQ()"); run(3); assert t5() == 180
-    delete(0); assert t5() == 180 and ev(p, "db.log.length") == 1 and qsum() == 180, "リセットずみの分を消しても、今の時間は減らない"
-    ev(p, "setQTime(60)"); delete(0); assert t5() == 0 and qsum() == 0, "手で減らしたあとに元の記録を消しても、マイナスにならない"
-    ev(p, "()=>{ db.log=[]; ACT.splitTo({k:'1'}); }"); run(4); ev(p, "ACT.splitTo({k:'3'})"); assert t5("s5-1") == 240
-    delete(0); assert t5("s5-1") == 0, "分ける前の記録は (1) につながる"
-    ev(p, "openQ='s5-3'"); run(2); ev(p, "ACT.splitTo({k:'2'})"); assert ev(p, "db.log[0].r") == -1
-    p.answer = "2回目"; ev(p, "()=>{ db.log=[{d:Date.now()-9e6,ms:60000,sub:'ma',book:'one',q:'s7'}]; B('one').rounds[0].items={s7:{t:60000,m:'o'}}; openQ='s7'; ACT.newRound(); }")
-    assert ev(p, "db.log[0].r") == 0, "回を足す前に、前の記録の回を決める"
-    run(2); ev(p, "ACT.newRound()"); run(3); assert ev(p, "db.log.map(l=>l.r)") == [0, 1, 2]
-    p.answer = "3"; ev(p, "()=>{ B('one').cur=1; ACT.roundMenu(); }"); assert ev(p, "db.log.map(l=>l.r)") == [0, -1, 1]
-    delete(1); assert T(p, "one", 0, "s7") == 60000 and T(p, "one", 1, "s7") // 1000 == 180
-    delete(1); assert T(p, "one", 1, "s7") == 0 and T(p, "one", 0, "s7") == 60000
-    p.answer = "2"; ev(p, "ACT.roundMenu()"); assert ev(p, "db.log[0].r") == -1, "回の記録を消したら切りはなす"
-    p.answer = None
+    # 4. 問題の時間を計る・直す・リセットする・小問や回を消す: 勉強時間の記録は変わらない
+    ev(p, "()=>{ bookId='one'; openQ='s5'; startQ(B('one'),0,'s5'); db.running.start-=300000; stopQ(); }"); assert T(p, "one", 0, "s5") >= 5 * MIN
+    ev(p, "setQTime(60)"); assert T(p, "one", 0, "s5") == MIN; ev(p, "ACT.resetQ()"); assert T(p, "one", 0, "s5") == 0
+    ev(p, "ACT.splitTo({k:'3'})"); ev(p, "ACT.splitTo({k:'2'})"); p.answer = "2回目"; ev(p, "ACT.newRound()"); p.answer = "3"; ev(p, "ACT.roundMenu()"); p.answer = None
+    assert ev(p, "B('one').rounds.length") == 1 and ev(p, "JSON.stringify(db.log)") == keep
 
     # 5. 手で追加
     load(p, base()); p.click('#v-log [data-act="addManual"]'); shot(p, "add-light")
@@ -160,11 +138,11 @@ with sync_playwright() as pw:
     p.click('#v-log [data-act="openRecs"] >> nth=0'); assert p.locator('.rec').count() == 100
     ms = ev(p, "()=>{ const a=performance.now(); recSig=null; renderRecs(); return performance.now()-a; }"); assert ms < 500, ms
     p.click('[data-act="olderRecs"]'); assert p.locator('.rec').count() == 200 and "残り 1300 件" in p.inner_text('[data-act="olderRecs"]')
-    ev(p, "()=>{ $('#recs').scrollTop=3000; window.mark=$('#recList').firstElementChild; startFree('en'); save(); renderAll(); window.mark=$('#recList').firstElementChild; }"); p.wait_for_timeout(700)
+    ev(p, "()=>{ $('#recs').scrollTop=3000; window.mark=$('#recList').firstElementChild; swSel={sub:'en'}; swStart(); save(); renderAll(); window.mark=$('#recList').firstElementChild; }"); p.wait_for_timeout(700)
     ev(p, "renderAll()"); assert ev(p, "window.mark.isConnected && $('#recs').scrollTop") == 3000, "計測中も作り直さない・位置が残る"
-    ev(p, "()=>{ db.running=null; save(); renderAll(); }"); assert ev(p, "$('#recs').scrollTop") == 3000
+    ev(p, "()=>{ db.sw=null; save(); renderAll(); }"); assert ev(p, "$('#recs').scrollTop") == 3000
     i = ev(p, "+[...document.querySelectorAll('.rec')].find(e=>e.getBoundingClientRect().top>300 && db.log[e.dataset.i].q).dataset.i"); x = ev(p, "i=>db.log[i].ms", i)
-    row(p, i); p.click('#form [data-f="del"]'); assert ev(p, "$('#recs').scrollTop") == 3000 and total(p) == tot - x // 1000 and T(p, "one", 0, "s1") == t1 - x
+    row(p, i); p.click('#form [data-f="del"]'); assert ev(p, "$('#recs').scrollTop") == 3000 and total(p) == tot - x // 1000 and T(p, "one", 0, "s1") == t1
     assert ev(p, "sumObj(Object.fromEntries(Object.entries(studyByDay()).map(([k,o])=>[k,sumObj(o)])))") == tot * 1000 - x, "日別の合計とも合う"
     p.click('[data-act="undoRec"]'); assert total(p) == tot and T(p, "one", 0, "s1") == t1
     # 古い日から開いて、新しいほうへ戻る（見ている所は動かない）

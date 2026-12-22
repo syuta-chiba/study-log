@@ -59,10 +59,8 @@ with sync_playwright() as pw:
 
     # 3. ふつうの教材: 合計と、問題を選ばないタイマー
     assert "2時間0分" in p.inner_text('.btime') and p.locator('.tile').count() == 5 and p.is_visible('#round')
-    p.click('.btime button'); p.wait_for_timeout(1100)
-    r = ev("db.running"); assert r["type"] == "free" and r["book"] == "a" and r["sub"] == "m" and "q" not in r
-    p.click('.btime button'); l = ev("db.log.at(-1)")
-    assert ev("db.running") is None and l["book"] == "a" and l["sub"] == "m" and l["ms"] >= 1000 and "q" not in l
+    assert p.locator('.btime button').count() == 0; p.click('#sbar'); p.click('.swgo'); assert ev("[db.sw.book,db.sw.sub]") == ["a", "m"]
+    ev("db.sw.acc += 60000"); p.click('#swDone'); p.click('#swDone'); l = ev("db.log.pop()"); assert l["book"] == "a" and l["sub"] == "m" and l["ms"] == 60000 and "q" not in l; ev("()=>{save(); renderAll()}")
     clean('#book')
 
     # 4. 問題番号を使わない教材の画面
@@ -70,26 +68,24 @@ with sync_playwright() as pw:
     for s in ('#round', '#bStats', '#bTotal', '#book .lfoot', '#book [data-act="listSec"]', '#book [data-act="newRound"]'): assert not p.is_visible(s), s
     assert p.locator('#bList .tile, #bList [data-act="addSec"]').count() == 0 and p.is_visible('#book [data-act="editBook"]')
     v = p.locator('#bList .card .v').all_inner_texts(); assert v == ["1時間0分", "7時間0分"], v
-    p.click('.noqgo'); ev("()=>{db.running.start-=65000}"); p.wait_for_timeout(400)
-    assert p.inner_text('#bList .watch').startswith("1:0") and p.locator('#bList .card .v').first.inner_text() in ("1時間1分", "1時間0分")
-    # ホームのカードから教材へ
-    go("home"); assert "単語カード <b>&" in p.inner_text('#sbar'); p.click('#sbar .l'); assert ev("[bookId,openQ]") == ["w", None]
+    p.click('.noqgo'); assert not ev("db.sw"); p.click('.swgo'); ev("()=>{db.sw.acc+=65000}"); p.wait_for_timeout(400)
+    assert p.inner_text('#sw .watch').startswith("00:01:0") and p.locator('#bList .card .v').first.inner_text() == "1時間0分", "記録するまで勉強時間は増えない"
+    p.click('[data-act="closeSw"]'); go("home"); assert "単語カード <b>&" in p.inner_text('#sbar'); p.click('#sbar')
     # 科目を変えたら、計測中の分も新しい科目に入る
-    ev("()=>{B('w').subjectId='m'}"); p.click('.noqgo'); l = ev("db.log.at(-1)"); assert l["sub"] == "m" and l["book"] == "w" and l["ms"] >= 65000
+    ev("()=>{B('w').subjectId='m'}"); p.click('#swDone'); p.click('#swDone'); l = ev("db.log.at(-1)"); assert l["sub"] == "m" and l["book"] == "w" and l["ms"] == 60000, "秒は切り捨て"
     ev("()=>{B('w').subjectId='e'; db.log.pop(); save()}")
 
     # 5. ホームの「さいきん使った教材」と科目ボタン
     ev("()=>{const t=Date.now(); for(let i=0;i<4;i++){db.books.push({...B('w'),id:'n'+i,name:'本'+i}); db.log.push({d:t+i,ms:2000,sub:'e',book:'n'+i})} save()}")
     go("home"); assert p.locator('.bookbtns .nm').all_inner_texts() == ["本3", "本2", "本1", "本0"], "新しい順に 4 冊まで"
-    p.click('.bookbtns button >> nth=1'); assert ev("db.running.book") == "n2"
+    p.click('.bookbtns button >> nth=1'); p.click('.swgo'); p.click('[data-act="closeSw"]'); assert ev("db.sw.book") == "n2"
     assert p.locator('.subjbtns .pl').all_inner_texts() == ["▶", "▶"], "教材のタイマーは科目ボタンを計測中にしない"
-    p.click('.subjbtns button >> nth=1'); r = ev("db.running"); assert r["sub"] == "e" and "book" not in r
-    assert "英語" in p.inner_text('#sbar .n'); p.click('#sbar .l'); assert ev("bookId") is None and "何を勉強" in p.inner_text('#form'); p.click('[data-sheet="close"]')
-    p.click('.subjbtns button >> nth=1'); assert ev("db.running") is None
+    ev("()=>{db.sw=null; save(); renderAll()}"); p.click('.subjbtns button >> nth=1'); p.click('.swgo'); r = ev("db.sw"); assert r["sub"] == "e" and "book" not in r
+    assert "英語" in p.inner_text('#swBook'); p.click('.swgo'); p.click('.swreset'); assert ev("db.sw") is None; p.click('[data-act="closeSw"]')
 
     # 6. 計測中の教材を消しても壊れない
-    ev("()=>{startFree('e','n0'); db.running.start-=5000; db.books=db.books.filter(b=>b.id!=='n0'); renderAll()}"); clean()
-    p.click('#sbar button'); assert "book" not in ev("db.log.at(-1)")
+    ev("()=>{swSel={sub:'e',book:'n0'}; swStart(); db.sw.acc=300000; db.books=db.books.filter(b=>b.id!=='n0'); renderAll()}"); clean()
+    p.click('#sbar'); p.click('#swDone'); p.click('#swDone'); assert "book" not in ev("db.log.at(-1)")
 
     # 7. 0 で割らない（計画・まとめ・分析・README）
     assert ev("[plan(B('w')), bookSummary(B('w')), unitIds(B('w'))]") == [None, {"n": 0, "done": 0, "o": 0}, []]
@@ -118,11 +114,11 @@ with sync_playwright() as pw:
             snap = lambda n, full=False: (q.wait_for_timeout(100), q.screenshot(path=str(SHOTS / f"{n}-{sc}.png"), full_page=full))
             q.evaluate("()=>{tab='log'; renderAll(); document.querySelector('.bth').scrollIntoView()}"); snap("log")
             q.evaluate("()=>{ACT.moreBooks()}"); snap("log20", True)
-            q.evaluate("()=>{tab='home'; startFree('s1','k1'); db.running.start-=754000; renderAll(); window.scrollTo(0,0)}"); snap("home", True)
-            q.evaluate("ACT.openRun()"); snap("noq-run")
+            q.evaluate("()=>{tab='home'; swSel={sub:'s1',book:'k1'}; swStart(); db.sw.acc=754000; renderAll(); window.scrollTo(0,0)}"); snap("home", True)
+            q.evaluate("ACT.openSw()"); snap("sw-run"); q.evaluate("ACT.closeSw()")
             q.evaluate("ACT.openBook({id:'k3'})"); snap("noq-other")
             q.evaluate("ACT.openBook({id:'k0'})"); snap("book")
-            q.evaluate("()=>{ACT.startFree({book:'k0'})}"); snap("book-run"); assert not q.errs, q.errs
+            q.evaluate("()=>{ACT.closeSw()}"); snap("book-run"); assert not q.errs, q.errs
     assert not p.errs, p.errs
     br.close()
 srv.shutdown()

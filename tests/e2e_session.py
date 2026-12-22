@@ -1,4 +1,4 @@
-"""上の勉強時間（どこでも見える・問題の時間を中に含む）のテスト: python tests/e2e_session.py [--shots フォルダ]"""
+"""記録の入力（スタプラと同じ: 完了 → 時間を直す → 記録）のテスト: python tests/e2e_session.py [--shots フォルダ]"""
 import functools, http.server, pathlib, sys, threading
 from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -19,44 +19,52 @@ with sync_playwright() as pw:
     def shot(n):
         if SHOTS: SHOTS.mkdir(parents=True, exist_ok=True); p.wait_for_timeout(150); p.screenshot(path=str(SHOTS / f"{n}.png"))
     # まだ何もないとき
-    p.click('#sbar button'); assert "科目を登録" in p.inner_text('#form'); p.click('[data-sheet="close"]')
+    p.click('#sbar'); p.click('.swgo'); assert "科目を登録" in p.inner_text('#form'); p.click('[data-sheet="close"]'); p.click('[data-act="closeSw"]')
     ev("""()=>{ db=emptyDb(); db.subjects=[{id:'m',name:'数学',slot:0},{id:'e',name:'英語',slot:1}];
       const bk=(id,sub,name)=>({id,subjectId:sub,name,count:5,prefix:'例題',parts:{},target:'',cur:0,rounds:[{name:'1回目',items:{}}]});
       db.books=[bk('f','m','Focus Gold 数学III'),bk('g','m','青い問題集')]; save(); renderAll(); }""")
-    # どの画面でも上に見えて、押せる
-    top = lambda: ev("()=>{ const e=$('#sbar button').getBoundingClientRect(); return document.elementFromPoint(e.x+e.width/2,e.y+e.height/2)===$('#sbar button') }")
+    bar = lambda: p.inner_text('#sbar'); clock = lambda: p.inner_text('#sbar .t'); IT = lambda q: ev("q=>(db.books[0].rounds[0].items[q]||{t:0}).t", q)
+    watch = lambda: p.inner_text('#sw .watch'); minutes = lambda: ev("getMin()"); toast = lambda: p.inner_text('#toast'); close = lambda: p.click('[data-act="closeSw"]')
+    top = lambda: ev("()=>{ const e=$('#sbar').getBoundingClientRect(); return !!document.elementFromPoint(e.x+e.width/2,e.y+e.height/2).closest('#sbar') }")
     for t in ("home", "books", "log", "set"): p.click(f'#tabs [data-tab="{t}"]'); assert top(), t
-    p.click('#tabs [data-tab="log"]')
-    # 選んではじめる
-    p.click('#sbar button'); shot("pick"); p.click('#form [data-book="f"]'); go(10)
-    assert p.inner_text('#sbar .t') == "10:00" and "Focus Gold" in p.inner_text('#sbar .n') and "今日 10分" in p.inner_text('#sbar .s')
-    # 勉強時間の中で問題をはかる
-    p.click('#sbar .l'); assert ev("bookId") == "f" and top(); p.click('.tile >> nth=0'); assert top(); p.click('#startQ'); go(5)
-    assert p.inner_text('#sbar .t') == "15:00" and p.inner_text('#watch') == "5:00" and "例題1 5:00" in p.inner_text('#sbar .s'), p.inner_text('#sbar')
-    shot("question"); assert not ev("[...document.querySelectorAll('#detail button')].some(e=>{const r=e.getBoundingClientRect(); return r.width && r.top<$('#sbar').getBoundingClientRect().bottom})"), "バーに隠れない"
-    p.click('.dm.o'); go(2); assert p.inner_text('#sbar .t') == "17:00" and p.inner_text('#watch') == "5:00", "問題は止まり、勉強時間は続く"
-    p.click('#nextQ'); p.click('#startQ'); go(3); p.click('#startQ'); go(1)
-    p.click('#startQ'); go(4); p.click('[data-act="resetQ"]')      # 計測中にリセット → 問題は 0、その 4 分は勉強時間として残る
-    assert ev("db.books[0].rounds[0].items['例題2'].t") == 0 and p.inner_text('#sbar .t') == "25:00"
-    # 開き直しても続く
-    keep = ev("NOW"); ev("save()"); p.reload(); ev("n=>{ window.NOW=n; Date.now=()=>window.NOW; renderAll(); }", keep); go(1); assert p.inner_text('#sbar .t') == "26:00"
-    p.click('#sbar button'); assert ev("db.running") is None
-    L = ev("db.log.filter(l=>!l.fix)"); assert sum(l["ms"] for l in L) == 26 * 60000, "二重に数えない・ぬけない"
-    assert sum(l["ms"] for l in L if l.get("q") == "例題1") == 5 * 60000 and all(l["book"] == "f" for l in L)
-    assert all(a["d"] + a["ms"] == b["d"] for a, b in zip(L, L[1:])), "切れ目がない"
-    # 1件ずつの記録は、1 回の計測でまとまる
-    p.click('#tabs [data-tab="log"]'); p.click('[data-act="openRecs"] >> nth=0'); shot("recs")
-    assert p.locator('.rec.grp').count() == 1 and "26分" in p.inner_text('.rec.grp') and "12:00–12:26" in p.inner_text('.rec.grp') and p.locator('.rec.sub').count() == len(L) and top()
-    p.click('.rec.sub >> nth=0'); assert "記録を直す" in p.inner_text('#form'); p.click('[data-f="cancel"]'); p.click('[data-act="closeRecs"]')
-    # 止まっているときに問題を始めると勉強時間も始まる。別の教材に移ると、そちらの時計になる
-    ev("()=>{ db.log=[]; ACT.openBook({id:'f'}); goQ('例題3'); }"); p.click('#startQ'); go(6); assert p.inner_text('#sbar .t') == "6:00"
-    ev("()=>{ ACT.openBook({id:'g'}); goQ('例題1'); }"); p.click('#startQ'); go(2); assert p.inner_text('#sbar .t') == "2:00" and "青い問題集" in p.inner_text('#sbar .n')
-    assert ev("[bookMs('f','0000','9999'),bookMs('g','0000','9999')]") == [360000, 120000]
-    # 計測中の問題が消えても（小問を減らす・回の記録を消す）、勉強時間は続く
-    ev("()=>{ ACT.splitTo({k:'3'}); goQ('例題1-3'); }"); p.click('#startQ'); go(1); ev("ACT.splitTo({k:'2'})"); go(1)
-    assert ev("[db.running.type, bookMs('g','0000','9999')]") == ["free", 240000] and p.inner_text('#sbar .t') == "4:00"
-    p.click('#sbar button'); p.click('#sbar button'); assert ev("db.running.book") == "g", "教材の画面では、その教材をはじめる"
-    p.click('#sbar button'); assert ev("document.documentElement.scrollWidth") <= 390 and not errs, errs
-    ev("()=>{bookId=null; tab='home'; startFree('m','f'); NOW+=3725000; renderAll()}"); shot("home")
+    # 開くだけでは進まない → スタート → 一時停止 → 再開
+    p.click('#sbar'); go(3); assert not ev("db.sw") and watch() == "00:00:00" and p.is_disabled('#swDone') and p.is_disabled('.swreset')
+    p.click('.swpick'); shot("pick"); p.click('#form [data-book="f"]'); assert not ev("db.sw") and "Focus Gold" in p.inner_text('.swpick'); shot("ready")
+    p.click('.swgo'); go(10); assert watch() == "00:10:00" and p.is_disabled('.swreset'); shot("run")
+    p.click('.swgo'); go(30); assert watch() == "00:10:00" and "再開" in p.inner_text('.swgo') and ev("db.log.length") == 0, "止めても記録に入らない"; shot("paused")
+    close(); assert clock() == "10:00" and "一時停止中" in bar() and "今日 0分" in bar(); shot("bar")
+    keep = ev("NOW"); p.reload(); ev("n=>{ window.NOW=n; Date.now=()=>window.NOW; renderAll(); }", keep); assert clock() == "10:00", "開き直しても残る"
+    p.click('#sbar'); p.click('.swgo'); go(24.7)
+    # 完了 → 時間（秒は切り捨て）を直す → 記録
+    p.click('#swDone'); assert minutes() == 34 and ev("db.log.length") == 0 and "00:34:42" in p.inner_text('#sw')
+    for n in ("5", "-1", "-1"): p.click(f'[data-act="swAdd"][data-n="{n}"]')
+    assert minutes() == 37; p.fill('#swNote', '置換積分'); ev("renderAll()"); assert minutes() == 37 and p.input_value('#swNote') == '置換積分', "描き直しても入力は消えない"; shot("form")
+    close(); assert ev("db.log.length") == 0 and clock() == "34:42", "とじても消えない・入らない"
+    p.click('#sbar'); p.click('#swDone'); p.click('[data-act="swAdd"][data-n="5"]'); [p.click('[data-act="swAdd"][data-n="-1"]') for _ in range(2)]; p.fill('#swNote', '置換積分'); p.click('#swDone')
+    L = ev("db.log"); assert len(L) == 1 and L[0]["ms"] == 37 * 60000 and L[0]["book"] == "f" and L[0]["note"] == '置換積分' and "manual" not in L[0], L
+    assert "Focus Gold 数学III 37分 を記録しました" in toast() and not ev("db.sw") and "今日 37分" in bar() and not p.is_visible('#sw')
+    # 終わりが今より先になる分は、始まりを前にずらす
+    p.click('#sbar'); p.click('.swgo'); go(2); p.click('#swDone'); p.click('[data-act="swAdd"][data-n="5"]'); p.click('#swDone'); l = ev("db.log.at(-1)"); assert l["ms"] == 420000 and l["d"] + l["ms"] == ev("NOW")
+    # 1 分に届かないときは、そのままでは記録しない / リセット
+    p.click('#sbar'); p.click('.swgo'); go(0.5); p.click('#swDone'); p.click('#swDone'); assert "1 分以上" in toast() and ev("db.log.length") == 2 and p.is_visible('#sw')
+    p.click('#sw [data-k="sw"]'); assert watch() == "00:00:30"; p.click('.swreset'); assert not ev("db.sw") and watch() == "00:00:00" and ev("db.log.length") == 2
+    # 手動入力
+    p.click('#sw [data-k="rec"]'); assert minutes() == 0; p.click('.swpick'); p.click('#form [data-sub="e"]:not([data-book])'); p.select_option('#swH', '1'); p.select_option('#swM', '30'); shot("manual")
+    p.fill('#swT', '23:59'); p.click('#swDone'); assert "今より先" in toast(); p.fill('#swT', '09:05'); p.click('#swDone')
+    l = ev("db.log.at(-1)"); assert l["ms"] == 90 * 60000 and l["sub"] == "e" and "book" not in l and l["hm"] == 1 and ev("hhmm(db.log.at(-1).d)") == "09:05"
+    # はかっている途中でも、別の分を手で入れられる（はかっている分はそのまま）
+    ev("ACT.openSw({book:'f'})"); p.click('.swgo'); go(3); p.click('#sw [data-k="rec"]'); p.click('.swpick'); p.click('#form [data-book="g"]'); p.click('[data-act="swAdd"][data-n="5"]'); p.click('#swDone')
+    assert ev("[db.log.at(-1).book, db.sw.book, !!db.sw.run]") == ["g", "f", True] and clock() == "3:00"
+    # 問題の時間は別。勉強時間に入らない。ストップウォッチも勝手に動かない
+    n = ev("db.log.length"); ev("()=>{ ACT.openBook({id:'f'}); goQ('例題1'); }"); assert top(); p.click('#startQ'); go(5); assert p.inner_text('#watch') == "5:00" and clock() == "8:00" and "例題1 5:00" in bar(); shot("question")
+    p.click('.dm.o'); go(1); assert IT('例題1') == 300000 and clock() == "9:00" and ev("db.log.length") == n
+    p.click('#nextQ'); p.click('#startQ'); go(1); p.click('#sbar'); assert "例題2 を計測中" in p.inner_text('#sw'); p.click('.swgo'); go(9); assert not ev("db.running") and IT('例題2') == 60000, "一時停止で問題も止まる"
+    p.click('.swreset'); close(); p.click('#startQ'); go(2); assert not ev("db.sw") and "例題2 3:00" in bar() and not p.is_visible('#sbar .t'); p.click('#startQ')
+    p.click('#watch'); p.click('[data-act="timeZero"]'); assert IT('例題2') == 0 and ev("db.log.length") == n
+    # 記録の一覧にメモも出る
+    ev("()=>{ bookId=openQ=null; tab='log'; renderAll(); }"); p.click('[data-act="openRecs"] >> nth=0'); assert p.locator('.rec').count() == n and "置換積分" in p.inner_text('#recList'); shot("recs"); p.click('[data-act="closeRecs"]')
+    # 前の版で計測中のまま新しくなったとき
+    assert ev("""()=>{ const T=Date.now(), o=JSON.parse(JSON.stringify(db)); delete o.sw; o.running={type:'free',sub:'m',book:'f',start:T-3e5}; db=migrate(o); save(); renderAll(); return [fmt(swMs()), db.running, db.sw.book]; }""") == ["5:00", None, "f"]
+    assert ev("document.documentElement.scrollWidth") <= 390 and not errs, errs
     br.close()
 srv.shutdown(); print("session ok")

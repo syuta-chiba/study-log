@@ -81,9 +81,9 @@ h2{font-size:15px; margin:22px 4px 8px; color:var(--sub); font-weight:600}
   background:var(--card); border-bottom:1px solid var(--line)}
 #sbar .l{flex:1; min-width:0} #sbar .n,#sbar .s{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 #sbar .n{font-size:14px; font-weight:600} #sbar .s{font-size:12px; color:var(--sub); font-variant-numeric:tabular-nums; margin-top:1px} #sbar .s b{color:var(--run)}
-#sbar .t{display:none; font-size:22px; font-weight:700; color:var(--run); font-variant-numeric:tabular-nums}
-#sbar button{flex:none; border:none; border-radius:10px; background:#1f9d55; color:#fff; padding:9px 12px; font-size:14px; font-weight:600}
-#sbar.on{border-bottom:2px solid var(--run)} #sbar.on .t{display:block} #sbar.on button{background:var(--x)}
+#sbar .t{display:none; font-size:22px; font-weight:700; font-variant-numeric:tabular-nums}
+#sbar .go{color:var(--sub); font-size:22px; flex:none; padding:0 4px} #sbar .t{color:var(--sub)}
+#sbar.on .t{display:block} #sbar.run{border-bottom:2px solid var(--run)} #sbar.run .t{color:var(--run)}
 #weeks{scroll-margin-top:calc(var(--sb) + 8px)}
 
 /* 重ねる画面 */
@@ -184,10 +184,20 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 .bookbtns{display:grid; gap:8px} .bookbtns .subjbtn{width:100%; min-width:0; padding:12px} .subjbtn .dot{flex:none; margin-right:0}
 .bookbtns .nm{min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis} .bookbtns .pl{flex:none}
 .btime{display:flex; justify-content:space-between; align-items:center; gap:8px; background:var(--card); border-radius:12px; padding:10px 12px; margin-bottom:8px}
-.btime b{font-variant-numeric:tabular-nums} .btime span{white-space:nowrap} .btime div>span+.hint{margin-left:8px} .btime .btn{flex:none; font-variant-numeric:tabular-nums} .btime .stop{background:var(--x); border-color:var(--x); color:#fff}
+.btime b{font-variant-numeric:tabular-nums} .btime span{white-space:nowrap} .btime div>span+.hint{margin-left:8px}
 #book .noqcv{display:flex; justify-content:center; margin-top:8px} #book .noqcv+.dsub{margin-top:8px}
 #book.noq .top,#book.noq .stats,#book.noq .total,#book.noq .lfoot{display:none}
-.circle.noqgo{width:132px; height:132px; font-size:22px}
+#book .noqgo{margin-top:14px}
+/* ストップウォッチの全体画面 */
+#sw{top:0; z-index:26} #sw .lhead{padding-top:calc(env(safe-area-inset-top) + 8px)} #sw .lbody{flex:1; display:flex; flex-direction:column; padding:20px 18px calc(env(safe-area-inset-bottom) + 20px)}
+.swpick{width:100%} .swpick .nm{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap} .swpick .pl{flex:none; font-weight:400}
+#sw .seg{display:flex; margin-top:10px; border:1px solid var(--line); border-radius:10px; overflow:hidden} #sw .seg button{flex:1; border:none; background:none; padding:9px; font-size:14px; color:var(--sub)} #sw .seg button[aria-pressed=true]{background:var(--card); color:var(--fg); font-weight:600}
+#sw .watch{margin:auto 0; padding:20px 0; font-size:64px; font-weight:400} .swst{text-align:center; font-size:13px; margin-top:12px} .swq{align-self:center; margin-bottom:24px} .swq b{color:var(--run); font-variant-numeric:tabular-nums}
+#sw .swgo{padding:16px; font-size:18px; font-weight:600; background:var(--run); border-color:var(--run); color:#fff} #sw .swgo.on{background:var(--x); border-color:var(--x)} #sw .swreset{border:none; background:none; color:var(--sub); padding:14px}
+#swDone{color:var(--run); font-weight:700}
+.swrec{margin-top:12px; overflow:visible} .swrec input,.swrec select,.swrec textarea{-webkit-user-select:text; user-select:text; font-size:16px; border:1px solid var(--line); border-radius:10px; background:var(--bg); padding:8px; min-width:0} .swrec input{flex:1; -webkit-appearance:none; appearance:none; min-height:42px} #swD{flex:1.5} .swrec input::-webkit-calendar-picker-indicator{margin:0; padding:0} .swrec .btn{flex:none}
+.swmin{padding:12px; border-bottom:1px solid var(--line)} .swmin .hm{display:flex; align-items:center; justify-content:center; gap:8px; font-size:16px; margin:6px 0 12px} .swmin select{font-size:28px; font-weight:700; padding:6px 10px; font-variant-numeric:tabular-nums} .swmin .adj{display:flex; gap:6px} .swmin .adj .btn{flex:1; padding:11px 2px; font-size:14px; white-space:nowrap}
+.swrec textarea{display:block; width:calc(100% - 24px); margin:12px; box-sizing:border-box; resize:vertical; font-family:inherit} .rec .nt{font-size:12px; color:var(--sub); padding-left:16px; margin-top:2px; white-space:pre-wrap}
 
 /* 今週の目標（--w0〜--w9 = 達成率 10% ごとの色。Studyplus の画面に合わせた） */
 :root{--w0:#fb8a1c; --w1:#f9c845; --w2:#b5ca57; --w3:#68c961; --w4:#46a2fc; --w5:#1a8aff; --w6:#4a7de2; --w7:#7973c7; --w8:#ae66a8; --w9:#f25b80;}
@@ -210,7 +220,6 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 .rec .tm{flex:none; width:88px; font-size:13px; color:var(--sub); font-variant-numeric:tabular-nums}
 .rec .nm{flex:1; min-width:0; overflow-wrap:anywhere; line-height:1.4} .rec .q{font-size:13px; color:var(--sub); padding-left:16px}
 .rec .ms{flex:none; font-variant-numeric:tabular-nums; text-align:right}
-.rec.grp{border-bottom:none; padding-bottom:4px; font-weight:600} .rec.grp .tm{font-weight:400; white-space:nowrap} .rec.sub{min-height:40px; padding:7px 12px; font-size:14px; color:var(--sub)} .rec.sub .nm{padding-left:16px}
 .rec.fix .nm,.rec.fix .ms{color:var(--sub)}
 #undo{position:fixed; z-index:25; left:14px; right:14px; bottom:calc(env(safe-area-inset-bottom) + 16px); display:none; align-items:center; justify-content:space-between;
   background:var(--fg); color:var(--bg); border-radius:14px; padding:8px 8px 8px 16px; font-size:15px}
@@ -263,7 +272,7 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 <section class="view" id="v-log"></section>
 <section class="view" id="v-set"></section>
 
-<div id="sbar"><div class="l" data-act="barTap"><div class="n"></div><div class="s"></div></div><div class="t" data-live="run"></div><button data-act="barGo"></button></div>
+<div id="sbar" data-act="openSw"><div class="l"><div class="n"></div><div class="s"></div></div><div class="t" data-live="run"></div><div class="go">›</div></div>
 <nav id="tabs">
   <button data-act="tab" data-tab="home"><b>⌂</b>ホーム</button>
   <button data-act="tab" data-tab="books"><b>▤</b>教材</button>
@@ -327,6 +336,13 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 </div>
 <div id="undo"><span></span><button data-act="undoRec">元に戻す</button></div>
 
+<!-- ストップウォッチ -->
+<div class="layer" id="sw">
+  <div class="lhead"><div class="dnav"><button class="btn" data-act="closeSw">‹ とじる</button><div class="mid">記録の入力</div><button class="btn" id="swDone" data-act="swDone">完了</button></div>
+    <div class="seg"><button data-act="swTab" data-k="rec">手動入力</button><button data-act="swTab" data-k="sw">ストップウォッチ</button></div></div>
+  <div class="lbody" id="swBody"></div>
+</div>
+
 <!-- 入力フォーム -->
 <div class="layer" id="form">
   <div class="sheet">
@@ -339,6 +355,6 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 <div class="toast" id="toast"></div>
 <input type="file" id="bkFile" accept=".json,application/json" style="display:none">
 
-<script src="app.js?v=20261222141653" id="appjs"></script>
+<script src="app.js?v=20261222155152" id="appjs"></script>
 </body>
 </html>
