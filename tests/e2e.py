@@ -124,7 +124,7 @@ with sync_playwright() as pw:
     # 3b. 開き直したあと、上のバーをタップすると計測中の問題に戻る
     p.click('.book'); p.click('.tile[data-q="s9"]'); p.click('#startQ'); p.reload()
     assert ev(p, "tab") == "home" and ev(p, "openQ") is None
-    p.click('#sbar'); p.click('[data-act="openRun"]'); assert ev(p, "tab") == "books" and ev(p, "openQ") == "s9" and ev(p, "$('#detail').classList.contains('show')")
+    p.click('#sbar'); assert not p.is_visible('#sw') and ev(p, "tab") == "books" and ev(p, "openQ") == "s9" and ev(p, "$('#detail').classList.contains('show')")
     assert ev(p, "db.running.q") == "s9", "開くだけで止めない"
     p.click('#startQ'); p.click('[data-act="closeDetail"]'); p.click('[data-act="closeBook"]'); ev(p, "()=>{ db.running=db.sw=null; save(); renderAll(); }")
 

@@ -71,6 +71,14 @@ with sync_playwright() as pw:
         p.set_viewport_size({"width":wd,"height":664}); ev("ms=>{ const w=$('#watch'); setWatch(w, fmt(ms)); }", ms)
         g = ev("(()=>{ const r=document.createRange(); r.selectNodeContents($('#watch')); const t=r.getBoundingClientRect(), b=$('#stopAll').getBoundingClientRect(); return [b.left-t.right, innerWidth-b.right, t.left] })()"); assert g[0] >= 4 and g[1] >= 8 and g[2] >= 0, (wd, ms, g)
     p.set_viewport_size({"width":390,"height":844}); ev("renderAll()")
+    # 上のバー: 途中の問題（○×△ がまだ）があれば、その問題へ。もう一度押すと記録の入力
+    tap = lambda: p.click('#sbar'); at = lambda: ev("[$('#detail').classList.contains('show') ? openQ : null, swOpen]"); away = lambda t='log': ev("t=>{ bookId=openQ=null; tab=t; renderAll(); }", t)
+    ev("()=>{ db.running=null; db.sw=null; ['例題3','例題4'].forEach(q=>delete B('f').rounds[0].items[q]); goQ('例題3'); }"); p.click('#startQ'); go(2); away(); tap(); assert at() == ["例題3", False], "計測中"
+    p.click('#stopAll'); away('books'); tap(); assert at() == ["例題3", False] and not ev("db.running") and ev("db.sw.run") == 0, "飛ぶだけで、時計は動かさない"; tap(); assert at() == ["例題3", True] and "例題3 のつづき 2:00" in p.inner_text('#sw')
+    close(); ev("goQ('例題4')"); tap(); assert at() == ["例題4", True], "ほかの問題を見ているときは飛ばない"; p.click('[data-act="openRun"]'); assert at() == ["例題3", False]
+    ev("()=>{ delete db.last; B('f').rounds[0].items['例題3'].s=NOW+1; }"); away(); tap(); assert at() == ["例題3", False], "前の版の記録"
+    p.click('.dm.t'); away(); tap(); assert at() == [None, True] and p.locator('.swq').count() == 0, "印を付けたら記録の入力"; close()
+    ev("()=>{ db.last={book:'f',round:0,q:'例題99'}; }"); tap(); assert at() == [None, True], "消えた問題"; close(); ev("()=>{ db.sw=null; renderAll(); goQ('例題2'); }")
     # 2 つの時計の数字は同時に変わる。問題の時間は 1 ミリ秒も変えず、上の時計を合わせる。200 回切りかえても上のずれは 1 秒未満で、中の合計より短くならない
     r = ev('''()=>{ const keep=JSON.stringify(db), n0=NOW, b=B('f'), qs=['例題3','例題4'], want={'例題3':281,'例題4':0}; qs.forEach(q=>b.rounds[0].items[q]={t:want[q],m:null}); db.running=null; db.sw={ss:NOW,sub:'m',book:'f',acc:12892,run:NOW};
       let bad=0, x=7, min=1e9, max=-1e9; const rnd=n=>(x=(x*1103515245+12345)%2147483648)%n, a0=12892;

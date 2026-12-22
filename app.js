@@ -104,7 +104,15 @@ const isRunQ = (b, ri, q) => { const r = db.running; return !!(r && r.type === '
 function elapsedQ(b, ri, q){ const it = b.rounds[ri] && b.rounds[ri].items[q]; let t = it ? it.t : 0; if(isRunQ(b, ri, q)) t += Date.now() - db.running.start; return t; }
 // 問題の時間は 1 ミリ秒も変えない（止めた時刻 − 始めた時刻）
 function stopQ(now = Date.now()){ const r = db.running; if(!r) return; const b = B(r.book); if(b && b.rounds[r.round]) item(b, r.round, r.q).t += now - r.start; db.running = null; }
-function startQ(b, ri, q){ stopQ(); const now = Date.now(), it = item(b, ri, q); db.running = {type:'q', book:b.id, round:ri, q, start:now}; if(!it.s) it.s = now; alignSw(now); }
+function startQ(b, ri, q){ stopQ(); const now = Date.now(), it = item(b, ri, q); db.running = {type:'q', book:b.id, round:ri, q, start:now}; db.last = {book:b.id, round:ri, q}; if(!it.s) it.s = now; alignSw(now); }
+// いま途中の問題: 計測中の問題か、この教材の時計で最後にはかった、まだ ○×△ のない問題。なければ null
+function midQ(){
+  if(db.running) return db.running; if(!db.sw) return null;
+  const ok = l => { const b = B(l.book), it = b && b.rounds[l.round] && b.rounds[l.round].items[l.q]; return b && swHolds(b) && l.round === b.cur && it && it.t > 0 && !it.m && unitIds(b).includes(l.q) ? l : null; };
+  if(db.last) return ok(db.last);
+  const b = B(db.sw.book); if(!b) return null;      // 前の版の記録には last がないので、最後に始めた問題で見る
+  return Object.entries(b.rounds[b.cur].items).filter(e => e[1].s).sort((p, q) => q[1].s - p[1].s).slice(0, 1).map(e => ok({book:b.id, round:b.cur, q:e[0]}))[0] || null;
+}
 // 上の時計のほうを、計測中の問題に合わせる（2 つの数字が同時に変わるように）。
 // adj = 合わせるために足してある分。いつも 0〜1 秒未満に置き直すので、何回切りかえてもたまらず、中の問題の合計より短くもならない
 function alignSw(now = Date.now()){ const r = db.running, w = db.sw, b = r && B(r.book); if(!b || !w || !w.run) return;
@@ -227,13 +235,13 @@ function swSecs(){
 }
 function renderSw(){
   $('#sw').classList.toggle('show', swOpen); if(!swOpen){ $('#swBody').innerHTML = ''; return; }
-  const w = db.sw, r = db.running, on = !!(w && w.run), q = r && B(r.book), rec = swTab === 'rec', now = Date.now();
+  const w = db.sw, r = db.running, on = !!(w && w.run), mid = midQ(), mb = mid && B(mid.book), rec = swTab === 'rec', now = Date.now();
   document.querySelectorAll('#sw .seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === swTab));
   $('#swDone').textContent = rec ? '記録' : '完了'; $('#swDone').disabled = !rec && !w;
   if(rec && $('#swH')){ $('#swBook').innerHTML = swBook(); return; }      // 書いている途中の入力を消さない
   const pick = `<button class="subjbtn swpick" id="swBook" data-act="pickRun">${swBook()}</button>`;
   if(!rec){ $('#swBody').innerHTML = pick + `<div class="watch${on ? ' on' : ''}" data-live="sw">${hms(swMs())}</div>
-    ${q ? `<button class="btn swq" data-act="openRun">${esc(lab(r.q, q))} を計測中 <b data-live="rq">${fmt(elapsedQ(q, r.round, r.q))}</b> ›</button>` : ''}
+    ${mb ? `<button class="btn swq" data-act="openRun">${esc(lab(mid.q, mb))} ${r ? 'を計測中' : 'のつづき'} <b${r ? ' data-live="rq"' : ''}>${fmt(elapsedQ(mb, mid.round, mid.q))}</b> ›</button>` : ''}
     ${swSecs()}
     <button class="btn swgo${on ? ' on' : ''}" data-act="swGo">${on ? '一時停止' : w ? '再開' : 'スタート'}</button>
     <button class="btn swreset" data-act="swReset"${w && !on ? '' : ' disabled'}>リセット</button>
@@ -914,6 +922,8 @@ const ACT = {
   openSw(d){ const b = d && B(d.book), x = b ? {sub:b.subjectId, book:b.id} : d && d.sub ? {sub:d.sub} : null, w = db.sw, c = B(bookId) || recentBooks(1)[0];
     if(w && x && ((x.book || '') !== ((B(w.book) || {}).id || '') || (!x.book && x.sub !== w.sub))) toast(`「${swName(w)}」の計測が残っています。先に記録するか、リセットしてください`);
     swSel = x || (c ? {sub:c.subjectId, book:c.id} : null); swTab = 'sw'; swFrom = false; swOpen = true; $('#swBody').innerHTML = ''; renderAll(); $('#sw').scrollTo(0, 0); },
+  // 上のバー: 途中の問題があれば、その問題へ。問題の画面にいるときや、途中の問題がないときは、記録の入力を開く
+  bar(){ const m = !openQ && midQ(), b = m && B(m.book); if(b && b.rounds[m.round]) ACT.openRun(); else ACT.openSw(); },
   closeSw(){ swOpen = false; renderAll(); },      // 計測中・一時停止中のものは残る
   swTab(d){ if(d.k === swTab) return; swTab = d.k; swFrom = false; if(db.sw) swSel = {sub:swSub(db.sw), ...(B(db.sw.book) ? {book:db.sw.book} : {})}; $('#swBody').innerHTML = ''; renderAll(); },
   swSec(d){ const x = swCur(), b = x && B(x.book); if(!b) return;
@@ -944,8 +954,8 @@ const ACT = {
   pickTo(d){ if(sheetClose) sheetClose(); const b = B(d.book), x = swCur(), v = {sub:b ? b.subjectId : d.sub};
     if(x && x === db.sw){ x.sub = v.sub; if(b) x.book = b.id; else delete x.book; if(db.running && !(B(db.running.book) && swHolds(B(db.running.book)))) stopQ(); save(); } else swSel = b ? {...v, book:b.id} : v;
     renderAll(); },
-  // 計測中の問題の画面を開く
-  openRun(){ const r = db.running; if(!r) return; const b = B(r.book); if(!b || !b.rounds[r.round]) return; swOpen = false;
+  // 途中の問題（計測中・つづき）の画面を開く
+  openRun(){ const r = midQ(); if(!r) return; const b = B(r.book); if(!b || !b.rounds[r.round]) return; swOpen = false;
     if(b.cur !== r.round){ b.cur = r.round; save(); }
     tab = 'books'; bookId = b.id; openQ = r.q; filter = null; anaOpen = false; renderAll(); },
   openBook(d){ bookId = d.id; filter = null; openQ = null; anaOpen = false; renderAll(); $('#book').scrollTo(0, 0); },
