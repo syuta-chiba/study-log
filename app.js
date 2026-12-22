@@ -102,12 +102,16 @@ const swName = w => { const b = w && B(w.book); return b ? b.name : w ? subName(
 const swSub = w => (B(w.book) || {subjectId:w.sub}).subjectId;
 const isRunQ = (b, ri, q) => { const r = db.running; return !!(r && r.type === 'q' && r.book === b.id && r.round === ri && r.q === q); };
 function elapsedQ(b, ri, q){ const it = b.rounds[ri] && b.rounds[ri].items[q]; let t = it ? it.t : 0; if(isRunQ(b, ri, q)) t += Date.now() - db.running.start; return t; }
-// 問題の時計は、教材の時計の秒が変わる瞬間に合わせて数える（2 つの数字が同時に変わる。秒より細かい分は残さないので、何回切りかえても、ずれはたまらない）
-function stopQ(now = Date.now()){ const r = db.running; if(!r) return; const b = B(r.book);
-  if(b && b.rounds[r.round]){ const it = item(b, r.round, r.q); it.t = Math.floor((it.t + now - r.start) / 1000) * 1000; } db.running = null; }
-function startQ(b, ri, q){ stopQ(); const now = Date.now(), w = db.sw, it = item(b, ri, q); it.t = Math.floor(it.t / 1000) * 1000;
-  db.running = {type:'q', book:b.id, round:ri, q, start:now - (w && w.run ? (w.acc + now - w.run) % 1000 : 0)}; if(!it.s) it.s = now; }
+// 問題の時間は 1 ミリ秒も変えない（止めた時刻 − 始めた時刻）
+function stopQ(now = Date.now()){ const r = db.running; if(!r) return; const b = B(r.book); if(b && b.rounds[r.round]) item(b, r.round, r.q).t += now - r.start; db.running = null; }
+function startQ(b, ri, q){ stopQ(); const now = Date.now(), it = item(b, ri, q); db.running = {type:'q', book:b.id, round:ri, q, start:now}; if(!it.s) it.s = now; alignSw(now); }
+// 上の時計のほうを、計測中の問題に合わせる（2 つの数字が同時に変わるように）。
+// adj = 合わせるために足してある分。いつも 0〜1 秒未満に置き直すので、何回切りかえてもたまらず、中の問題の合計より短くもならない
+function alignSw(now = Date.now()){ const r = db.running, w = db.sw, b = r && B(r.book); if(!b || !w || !w.run) return;
+  const raw = w.acc + now - w.run - (w.adj || 0), q = item(b, r.round, r.q).t + now - r.start, adj = (((q - raw) % 1000) + 1000) % 1000;
+  w.acc += adj - (w.adj || 0); w.adj = adj; }
 function swStart(){ const t = Date.now(); if(!db.sw) db.sw = {ss:t, ...swSel, acc:0}; db.sw.run = t; }
+function swStop(){ const now = Date.now(); stopQ(now); if(db.sw && db.sw.run){ db.sw.acc += now - db.sw.run; db.sw.run = 0; } }   // 休けいなので、計測中の問題も止める
 // ストップウォッチが、この教材（またはその科目だけ）のものか
 const swHolds = b => !!db.sw && (B(db.sw.book) ? db.sw.book === b.id : db.sw.sub === b.subjectId);
 // 1 時間をこえて幅が広がったら字を小さくする（右の「両方」に重ならないように）
