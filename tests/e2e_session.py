@@ -79,6 +79,10 @@ with sync_playwright() as pw:
     ev("()=>{ delete db.last; B('f').rounds[0].items['例題3'].s=NOW+1; }"); away(); tap(); assert at() == ["例題3", False], "前の版の記録"
     p.click('.dm.t'); away(); tap(); assert at() == [None, True] and p.locator('.swq').count() == 0, "印を付けたら記録の入力"; close()
     ev("()=>{ db.last={book:'f',round:0,q:'例題99'}; }"); tap(); assert at() == [None, True], "消えた問題"; close(); ev("()=>{ db.sw=null; renderAll(); goQ('例題2'); }")
+    # iPhone アプリの中では、計測の様子がアプリに伝わる（ロック画面の表示用）。変わったときだけ
+    ev("()=>{ window.told=[]; window.ReactNativeWebView={postMessage:m=>told.push(JSON.parse(m))}; db.sw=null; db.running=null; bookId='f'; openQ='例題2'; renderAll(); renderAll(); }"); assert ev("told") == [{"type":"sw","sw":None}]
+    p.click('#startQ'); m = ev("told.at(-1).sw"); assert ev("told.length") == 2 and m["name"] == "Focus Gold 数学III" and m["sub"] == "例題2 を計測中" and not m["paused"] and m["color"].startswith('#') and ev("NOW - told.at(-1).sw.start === swMs()"), m
+    go(3); ev("renderAll()"); assert ev("told.length") == 2; p.click('#stopAll'); m = ev("told.at(-1).sw"); assert m["paused"] and m["total"] == ev("db.sw.acc") and m["sub"] == "一時停止中"; ev("()=>{ db.sw=null; renderAll(); delete window.ReactNativeWebView; }"); assert ev("told.at(-1).sw") is None
     # 2 つの時計の数字は同時に変わる。問題の時間は 1 ミリ秒も変えず、上の時計を合わせる。200 回切りかえても上のずれは 1 秒未満で、中の合計より短くならない
     r = ev('''()=>{ const keep=JSON.stringify(db), n0=NOW, b=B('f'), qs=['例題3','例題4'], want={'例題3':281,'例題4':0}; qs.forEach(q=>b.rounds[0].items[q]={t:want[q],m:null}); db.running=null; db.sw={ss:NOW,sub:'m',book:'f',acc:12892,run:NOW};
       let bad=0, x=7, min=1e9, max=-1e9; const rnd=n=>(x=(x*1103515245+12345)%2147483648)%n, a0=12892;

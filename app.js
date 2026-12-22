@@ -195,7 +195,16 @@ function plan(b){
 /* ---------- 画面の状態 ---------- */
 let tab = 'home', bookId = null, openQ = null, anaOpen = false, filter = null;
 
+// iPhone アプリ（study-log-ios）の中で開いているときだけ、計測の様子を知らせる。ロック画面に時間を出すため。Safari やホーム画面の版では何もしない
+let toldApp;
+function tellApp(){
+  const n = window.ReactNativeWebView; if(!n) return; const w = db.sw, r = db.running, b = r && B(r.book);
+  const s = JSON.stringify({type:'sw', sw:w ? {name:swName(w), sub:!w.run ? '一時停止中' : b ? lab(r.q, b) + ' を計測中' : '計測中', color:getComputedStyle(document.documentElement).getPropertyValue('--c' + (S(swSub(w)) || {slot:8}).slot).trim() || '#8e8e93',
+    paused:!w.run, start:w.run ? w.run - w.acc : 0, total:w.run ? 0 : w.acc} : null});
+  if(s !== toldApp){ toldApp = s; n.postMessage(s); }
+}
 function renderAll(){
+  tellApp();
   if(bookId && !B(bookId)){ bookId = null; openQ = null; anaOpen = false; }
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('show', v.id === 'v-' + tab));
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));

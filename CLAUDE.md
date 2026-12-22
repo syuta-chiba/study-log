@@ -16,6 +16,7 @@
 - `index.html`: 画面の骨組みと CSS。ボタンには `data-act="名前"` を付け、`app.js` の `ACT[名前]` が受け取ります（クリックは document で 1 か所にまとめて処理しています）。
 - `app.js`: データ（`db`）、描画（`renderHome / renderBooks / renderLog / renderSet / renderBook / renderDetail / renderAna`）、計測、集計、ファイル保存、GitHub 保存（`Sync`）を受け持ちます。
   - 状態を変えたら `save()` → `renderAll()` を呼びます。`save()` は `updatedAt` を更新して localStorage に書き、GitHub 保存を予約します。
+  - iPhone アプリ（`Desktop\study-log-ios`。このサイトを中で開く）には、`tellApp()` が計測の様子を知らせます（ロック画面の表示用。`renderAll()` のたびに、変わったときだけ）。
   - 0.25 秒ごとの `tick()` が、`data-live` の付いた要素（計測中の時間など）だけを書き換えます。
 - 入力は `form(title, fields, {del})`（下から出るシート）で受けます。prompt/confirm は、短い確認にだけ使います。
 
