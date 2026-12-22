@@ -207,6 +207,13 @@ let swOpen = false, swTab = 'sw', swFrom = false, swSel = null;     // swFrom = 
 const swCur = () => (swTab === 'rec' && !swFrom) || !db.sw ? swSel : db.sw;
 function swBook(){ const x = swCur(), b = x && B(x.book);
   return `${b ? coverHtml(b) : ''}<span class="nm">${x ? (b ? '' : dot(swSub(x))) + esc(swName(x)) : '教材か科目を選ぶ'}</span><span class="pl">›</span>`; }
+// 番号のある教材なら、区切り（章など）を並べる。押すと、計測を続けたままその問題の一覧へ
+function swSecs(){
+  const x = swCur(), b = x && B(x.book); if(!b || b.noq) return '';
+  const ps = probs(b, b.rounds[b.cur]), secs = (b.secs || []).slice().sort((p, q) => p.from - q.from);
+  const row = (id, name, l) => `<button class="btn" data-act="swSec" data-id="${id}"><b>${esc(name)}</b><span>${l.filter(p => p.m).length}/${l.length}問</span></button>`;
+  return `<div class="hint swsh">どこをやりますか？（押すと問題の一覧が開きます）</div><div class="swsecs">${secs.length ? secs.map(s => row(s.id, s.name, ps.filter(p => secAt(b, p.q) === s))).join('') : row('', '問題の一覧', ps)}</div>`;
+}
 function renderSw(){
   $('#sw').classList.toggle('show', swOpen); if(!swOpen){ $('#swBody').innerHTML = ''; return; }
   const w = db.sw, r = db.running, on = !!(w && w.run), q = r && B(r.book), rec = swTab === 'rec', now = Date.now();
@@ -216,6 +223,7 @@ function renderSw(){
   const pick = `<button class="subjbtn swpick" id="swBook" data-act="pickRun">${swBook()}</button>`;
   if(!rec){ $('#swBody').innerHTML = pick + `<div class="watch${on ? ' on' : ''}" data-live="sw">${hms(swMs())}</div>
     ${q ? `<button class="btn swq" data-act="openRun">${esc(lab(r.q, q))} を計測中 <b data-live="rq">${fmt(elapsedQ(q, r.round, r.q))}</b> ›</button>` : ''}
+    ${swSecs()}
     <button class="btn swgo${on ? ' on' : ''}" data-act="swGo">${on ? '一時停止' : w ? '再開' : 'スタート'}</button>
     <button class="btn swreset" data-act="swReset"${w && !on ? '' : ' disabled'}>リセット</button>
     <div class="hint swst">終わったら、右上の「完了」から記録します</div>`; return; }
@@ -896,6 +904,10 @@ const ACT = {
     swSel = x || (c ? {sub:c.subjectId, book:c.id} : null); swTab = 'sw'; swFrom = false; swOpen = true; $('#swBody').innerHTML = ''; renderAll(); $('#sw').scrollTo(0, 0); },
   closeSw(){ swOpen = false; renderAll(); },      // 計測中・一時停止中のものは残る
   swTab(d){ if(d.k === swTab) return; swTab = d.k; swFrom = false; if(db.sw) swSel = {sub:swSub(db.sw), ...(B(db.sw.book) ? {book:db.sw.book} : {})}; $('#swBody').innerHTML = ''; renderAll(); },
+  swSec(d){ const x = swCur(), b = x && B(x.book); if(!b) return;
+    swOpen = false; tab = 'books'; bookId = b.id; openQ = null; anaOpen = false; filter = null; renderAll();
+    const e = [...document.querySelectorAll('#bList .sec')].find(s => d.id && s.dataset.id === d.id), L = $('#book');
+    L.scrollTo(0, e ? L.scrollTop + e.getBoundingClientRect().top - L.querySelector('.lhead').getBoundingClientRect().bottom - 4 : 0); },
   swGo(){ if(db.sw && db.sw.run) swStop(); else { if(!db.sw && !(swSel && (B(swSel.book) || S(swSel.sub)))) return ACT.pickRun(); swStart(); } save(); renderAll(); },
   swReset(){ if(!db.sw || db.sw.run || !confirm(`はかった時間（${hms(swMs())}）を消します。記録には入りません。よろしいですか？`)) return;
     swSel = {sub:swSub(db.sw), ...(B(db.sw.book) ? {book:db.sw.book} : {})}; db.sw = null; save(); renderAll(); },

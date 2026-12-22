@@ -61,6 +61,14 @@ with sync_playwright() as pw:
     p.click('#nextQ'); p.click('#startQ'); go(1); p.click('#sbar'); assert "例題2 を計測中" in p.inner_text('#sw'); p.click('.swgo'); go(9); assert not ev("db.running") and IT('例題2') == 60000, "一時停止で問題も止まる"
     p.click('.swreset'); close(); p.click('#startQ'); go(2); assert not ev("db.sw") and "例題2 3:00" in bar() and not p.is_visible('#sbar .t'); p.click('#startQ')
     p.click('#watch'); p.click('[data-act="timeZero"]'); assert IT('例題2') == 0 and ev("db.log.length") == n
+    # 計測中の画面から、区切り → 問題へ（計測は続く）
+    ev("()=>{ const b=B('g'); Object.assign(b,{start:224,count:43,prefix:''}); b.secs=[['不定積分',224,228],['置換積分法と部分積分法',229,237],['定積分',238,247],['定積分と微々・区分求積法',248,266]].map(([name,from,to],i)=>({id:'x'+i,name,from,to})); b.rounds[0].items={'238':{t:1,m:'o'}}; bookId=openQ=null; renderAll(); ACT.openSw({book:'g'}); }")
+    assert p.locator('.swsecs .btn').count() == 4 and "1/10問" in p.inner_text('.swsecs [data-id="x2"]'); p.click('.swgo'); go(12); shot("secs")
+    r = ev("[...document.querySelectorAll('.swsecs .btn')].map(e=>[e.dataset.id,e.getBoundingClientRect().left,e.getBoundingClientRect().top])"); assert [x[0] for x in r] == ['x0','x1','x2','x3'] and len({x[1] for x in r}) == 1 and all(a[2] < b[2] for a, b in zip(r, r[1:])), "番号の順に縦に並ぶ"
+    p.click('.swsecs [data-id="x2"]'); assert not p.is_visible('#sw') and ev("bookId") == "g" and clock() == "12:00" and ev("!!db.sw.run")
+    assert ev("(()=>{ const y=document.querySelector('#bList .sec[data-id=x2]').getBoundingClientRect().top-document.querySelector('#book .lhead').getBoundingClientRect().bottom; return y>=0 && y<20 })()"), "押した区切りが上に来る"; shot("jump")
+    p.click('.tile[data-q="239"]'); p.click('#startQ'); go(4); assert p.inner_text('#watch') == "4:00" and clock() == "16:00" and "239 4:00" in bar()
+    ev("()=>{ stopQ(); db.sw=null; ACT.openSw({book:'f'}); }"); assert "問題の一覧" in p.inner_text('.swsecs'); ev("ACT.openSw({sub:'e'})"); assert p.locator('.swsecs').count() == 0; close()
     # 記録の一覧にメモも出る
     ev("()=>{ bookId=openQ=null; tab='log'; renderAll(); }"); p.click('[data-act="openRecs"] >> nth=0'); assert p.locator('.rec').count() == n and "置換積分" in p.inner_text('#recList'); shot("recs"); p.click('[data-act="closeRecs"]')
     # 前の版で計測中のまま新しくなったとき
