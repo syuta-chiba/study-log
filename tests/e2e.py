@@ -193,6 +193,7 @@ with sync_playwright() as pw:
     p.click('[data-act="showWeeks"]')
     assert p.locator('.week').count() == 4 and p.locator('.week .ring').count() == 3, "目標がない週は輪を出さない"
     assert [x.split()[0] for x in p.locator('.week .ring').all_text_contents()] == ["0%", "120%", "30%"]
+    assert ev(p, "[0,9,10,41,89,90,100,250].map(x=>weekCol(x).slice(-2,-1)).join('')") == "00148999", "10% ごとに色が変わる"
     ev(p, "()=>{ const s=db.subjects[0].id; startFree(s); db.running.start-=61000; tab='home'; renderAll(); }"); p.wait_for_timeout(400)
     assert "1分" in p.inner_text('.wgoal .res'), "計測中も増える"
     ev(p, "k=>{ db.running=null; [db.log, db.weekGoals]=JSON.parse(k); save(); renderAll(); }", keep)

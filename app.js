@@ -152,15 +152,16 @@ function setWeekGoal(min){ const ws = weekStart(today());
   if(weekGoal(ws) !== min) db.weekGoals.push({from:ws, min}); }
 const weekPct = (ms, min) => Math.floor(ms / (min * 60000) * 100);
 const weekLabel = ws => `${md(ws)}〜${md(addDays(ws, 6))}`;
+const weekCol = p => `--rc:var(--w${Math.max(0, Math.min(9, Math.floor(p / 10)))})`;   // 10% ごとの色（スタプラと同じ。90% から上は同じ色）
 function ring(p){   // 達成率の輪（100% をこえたら 1 周のまま、数字だけ増える）
   const C = 2 * Math.PI * 40, on = C * Math.min(100, p) / 100;
-  return `<svg class="ring${p >= 100 ? ' done' : ''}" viewBox="0 0 100 100" role="img" aria-label="達成率 ${p}%"><circle class="bg" cx="50" cy="50" r="40"/>`
+  return `<svg class="ring" style="${weekCol(p)}" viewBox="0 0 100 100" role="img" aria-label="達成率 ${p}%"><circle class="bg" cx="50" cy="50" r="40"/>`
     + (on ? `<circle class="fg" cx="50" cy="50" r="40" stroke-dasharray="${on} ${C}" transform="rotate(-90 50 50)"/>` : '')
     + `<text x="50" y="54" text-anchor="middle">${p}</text><text class="u" x="50" y="68" text-anchor="middle">%</text></svg>`;
 }
 function weekNow(m){   // ホームの「今週の目標」の中身（計測中は tick() が書き換える）
   const t = today(), ws = weekStart(t), ms = rangeTotal(m, ws, t), g = weekGoal(ws), p = weekPct(ms, g), left = g * 60000 - ms;
-  return `<div class="wtop"><div><div class="k">目標</div><div class="v">${fmtH(g * 60000)}</div></div><div><div class="k">結果</div><div class="v res${p >= 100 ? ' done' : ''}">${fmtH(ms)}</div></div></div>${ring(p)}
+  return `<div class="wtop"><div><div class="k">目標</div><div class="v">${fmtH(g * 60000)}</div></div><div><div class="k">結果</div><div class="v res" style="${weekCol(p)}">${fmtH(ms)}</div></div></div>${ring(p)}
     <div class="hint">${left > 0 ? `あと ${fmtH(Math.ceil(left / 60000) * 60000)}（今日を入れて 1日 ${fmtH(Math.ceil(left / 60000 / (7 - daysBetween(ws, t))) * 60000)}）` : '<span class="ok">✓ 達成</span>'}</div>`;
 }
 
@@ -468,7 +469,7 @@ function renderLog(){
     h += '<h2 id="weeks">週ごとの目標と結果</h2><div class="rows">';
     for(let i = 0; i < Math.min(n, weeksShown); i++){
       const w = addDays(ws, -7 * i), r = rangeTotal(m, w, addDays(w, 6)), g = weekGoal(w), y = w.slice(0, 4) !== t.slice(0, 4) ? w.slice(0, 4) + '/' : '';
-      h += `<div class="rowi week"><div><div class="wk">${y}${weekLabel(w)}${i ? '' : '（今週）'}</div><div class="hint">目標 ${g ? fmtH(g * 60000) : 'なし'}</div><div>結果 <b>${fmtH(r)}</b></div></div>${g ? ring(weekPct(r, g)) : ''}</div>`;
+      h += `<div class="rowi week"><div><div class="wk">${y}${weekLabel(w)}${i ? '' : '（今週）'}</div><div class="hint">目標 ${g ? fmtH(g * 60000) : 'なし'}</div><div>結果 <b${g ? ` style="${weekCol(weekPct(r, g))}"` : ''}>${fmtH(r)}</b></div></div>${g ? ring(weekPct(r, g)) : ''}</div>`;
     }
     h += '</div>';
     if(n > weeksShown) h += `<button class="btn wide" data-act="moreWeeks">もっと前の週を見る（残り ${n - weeksShown} 週）</button>`;

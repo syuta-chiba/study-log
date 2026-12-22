@@ -189,16 +189,17 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 #book.noq .top,#book.noq .stats,#book.noq .total,#book.noq .lfoot{display:none}
 .circle.noqgo{width:132px; height:132px; font-size:22px}
 
-/* 今週の目標 */
+/* 今週の目標（--w0〜--w9 = 達成率 10% ごとの色。Studyplus の画面に合わせた） */
+:root{--w0:#fb8a1c; --w1:#f9c845; --w2:#b5ca57; --w3:#68c961; --w4:#46a2fc; --w5:#1a8aff; --w6:#4a7de2; --w7:#7973c7; --w8:#ae66a8; --w9:#f25b80;}
 .ring{display:block; flex:none}
-.ring circle{fill:none; stroke-width:14} .ring .bg{stroke:var(--line)} .ring .fg{stroke:var(--run)} .ring.done .fg{stroke:var(--good)}
-.ring text{font-size:26px; font-weight:700; fill:var(--run)} .ring text.u{font-size:11px; fill:var(--fg)} .ring.done text:not(.u){fill:var(--good)}
+.ring circle{fill:none; stroke-width:14} .ring .bg{stroke:var(--line)} .ring .fg{stroke:var(--rc)}
+.ring text{font-size:26px; font-weight:700; fill:var(--rc)} .ring text.u{font-size:11px; fill:var(--fg)}
 .wgoal .ring{width:170px; margin:8px auto} .wgoal .hint{text-align:center; font-size:13px}
 .wtop{display:flex; justify-content:center; gap:28px; text-align:center}
 .wtop .k{font-size:12px; color:var(--sub)} .wtop .v{font-size:22px; font-weight:700; font-variant-numeric:tabular-nums}
-.wtop .res{color:var(--run)} .wtop .res.done{color:var(--good)}
+.wtop .res{color:var(--rc)}
 .wbtns{display:flex; gap:8px; margin-top:10px} .wbtns .btn{flex:1}
-.week .ring{width:68px} .week .wk{font-size:13px; font-weight:600} .week b{font-variant-numeric:tabular-nums}
+.week .ring{width:68px} .week .wk{font-size:13px; font-weight:600} .week b{font-variant-numeric:tabular-nums; color:var(--rc, inherit)}
 
 /* 1件ずつの記録 */
 .days .go{color:var(--sub); padding-right:10px}
@@ -337,6 +338,6 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 <div class="toast" id="toast"></div>
 <input type="file" id="bkFile" accept=".json,application/json" style="display:none">
 
-<script src="app.js?v=20261222124358" id="appjs"></script>
+<script src="app.js?v=20261222125956" id="appjs"></script>
 </body>
 </html>
