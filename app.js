@@ -107,6 +107,8 @@ function startQ(b, ri, q){ stopQ(); db.running = {type:'q', book:b.id, round:ri,
 function swStart(){ const t = Date.now(); if(!db.sw) db.sw = {ss:t, ...swSel, acc:0}; db.sw.run = t; }
 // ストップウォッチが、この教材（またはその科目だけ）のものか
 const swHolds = b => !!db.sw && (B(db.sw.book) ? db.sw.book === b.id : db.sw.sub === b.subjectId);
+// 1 時間をこえて幅が広がったら字を小さくする（右の「両方」に重ならないように）
+function setWatch(el, t){ el.textContent = t; el.classList.toggle('long', t.length === 7); el.classList.toggle('xl', t.length > 7); }
 function swStop(){ if(db.sw && db.sw.run){ db.sw.acc = swMs(); db.sw.run = 0; } stopQ(); }   // 休けいなので、計測中の問題も止める
 const isRunBook = b => !!(db.sw && db.sw.run && db.sw.book === b.id);   // この教材のストップウォッチが動いている
 
@@ -403,8 +405,9 @@ function renderDetail(){
   const subs = unitIds(b).filter(q => baseOf(q) === baseOf(openQ));
   $('#dParts').innerHTML = subs.length > 1 ? subs.map(q => { const m = (b.rounds[ri].items[q] || {}).m;
     return `<button class="part${q === openQ ? ' on' : ''}" data-act="openQ" data-q="${q}">(${q.split('-')[1]})<b class="${m || ''}">${m ? MARK[m] : '・'}</b></button>`; }).join('') : '';
-  const w = $('#watch'); w.dataset.live = 'watch'; w.textContent = fmt(elapsedQ(b, ri, openQ)); w.classList.toggle('on', on);
+  const w = $('#watch'); w.dataset.live = 'watch'; setWatch(w, fmt(elapsedQ(b, ri, openQ))); w.classList.toggle('on', on);
   const st = $('#startQ'); st.textContent = on ? 'ストップ' : (elapsedQ(b, ri, openQ) ? '再開' : 'スタート'); st.classList.toggle('on', on);
+  $('#stopAll').disabled = !(db.running || (db.sw && db.sw.run));      // 問題と、上の教材の時計をまとめて止める
   document.querySelectorAll('.dm').forEach(x => x.classList.toggle('on', it.m === x.dataset.m));
   const ids = unitIds(b), i = ids.indexOf(openQ);
   $('#prevQ').disabled = i <= 0; $('#nextQ').disabled = i === ids.length - 1;
@@ -951,6 +954,7 @@ const ACT = {
       if(!db.sw || !db.sw.run){ swStart(); toast(`「${swName(db.sw)}」の時計も動かしました`); }
       startQ(b, b.cur, openQ); }
     save(); renderAll(); },
+  stopAll(){ swStop(); save(); renderAll(); toast('両方止めました。記録するときは、上のバーから「完了」を押します'); },
   mark(d){ const b = B(bookId), it = item(b, b.cur, openQ);
     it.m = it.m === d.m ? null : d.m;
     if(it.m) it.at = Date.now(); else delete it.at;
@@ -1188,7 +1192,7 @@ function tick(){
     else if(k === 'sw') el.textContent = hms(swMs());
     else if(k === 'rq'){ const b = r && B(r.book); if(b) el.textContent = fmt(elapsedQ(b, r.round, r.q)); }
     else if(k === 'qsum' && bookId){ const b = B(bookId); if(b) el.textContent = fmt(unitIds(b).filter(q => baseOf(q) === el.dataset.base).reduce((a, q) => a + elapsedQ(b, b.cur, q), 0)); }
-    else if((k === 'q' || k === 'watch') && bookId){ const b = B(bookId), q = k === 'q' ? el.dataset.q : openQ; if(b && q && isRunQ(b, b.cur, q)) el.textContent = fmt(elapsedQ(b, b.cur, q)); }
+    else if((k === 'q' || k === 'watch') && bookId){ const b = B(bookId), q = k === 'q' ? el.dataset.q : openQ; if(b && q && isRunQ(b, b.cur, q)) setWatch(el, fmt(elapsedQ(b, b.cur, q))); }
   });
 }
 setInterval(tick, 250);
