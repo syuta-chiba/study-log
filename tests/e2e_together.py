@@ -25,7 +25,7 @@ with sync_playwright() as pw:
     # 計っている途中で番号つきに変えても、タイマーは止まらず、時間も消えない
     ev("()=>{ const b=db.books[0]; delete b.noq; b.count=3; b.prefix='q'; save(); renderAll(); }")
     assert ev("!!db.sw.run && document.querySelectorAll('#bList .tile').length===3")
-    p.click('#sbar'); p.click('#swDone'); p.click('#swDone'); assert ev("!db.sw && db.log.length===1 && db.log[0].book===db.books[0].id && !db.log[0].q")
+    ev("ACT.openSw()"); p.click('#swDone'); p.click('#swDone'); assert ev("!db.sw && db.log.length===1 && db.log[0].book===db.books[0].id && !db.log[0].q")
     # 問題を計っても、勉強時間には入らない。勉強時間の記録を消しても、問題の時間は残る
     ev("()=>{ const b=db.books[0]; startQ(b,0,'q1'); db.running.start-=300000; stopQ(); save(); bookId=null; tab='log'; renderAll(); }")
     assert "10分" in p.inner_text('.btimes .sum') and ev("db.log.length===1 && db.books[0].rounds[0].items.q1.t>=300000")

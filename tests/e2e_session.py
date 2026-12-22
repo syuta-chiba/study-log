@@ -34,13 +34,13 @@ with sync_playwright() as pw:
     p.click('.swgo'); go(30); assert watch() == "00:10:00" and "再開" in p.inner_text('.swgo') and ev("db.log.length") == 0, "止めても記録に入らない"; shot("paused")
     close(); assert clock() == "10:00" and "一時停止中" in bar() and "今日 0分" in bar(); shot("bar")
     keep = ev("NOW"); p.reload(); ev("n=>{ window.NOW=n; Date.now=()=>window.NOW; renderAll(); }", keep); assert clock() == "10:00", "開き直しても残る"
-    p.click('#sbar'); p.click('.swgo'); go(24.7)
+    ev("ACT.openSw()"); p.click('.swgo'); go(24.7)
     # 完了 → 時間（秒は切り捨て）を直す → 記録
     p.click('#swDone'); assert minutes() == 34 and ev("db.log.length") == 0 and "00:34:42" in p.inner_text('#sw')
     for n in ("5", "-1", "-1"): p.click(f'[data-act="swAdd"][data-n="{n}"]')
     assert minutes() == 37; p.fill('#swNote', '置換積分'); ev("renderAll()"); assert minutes() == 37 and p.input_value('#swNote') == '置換積分', "描き直しても入力は消えない"; shot("form")
     close(); assert ev("db.log.length") == 0 and clock() == "34:42", "とじても消えない・入らない"
-    p.click('#sbar'); p.click('#swDone'); p.click('[data-act="swAdd"][data-n="5"]'); [p.click('[data-act="swAdd"][data-n="-1"]') for _ in range(2)]; p.fill('#swNote', '置換積分'); p.click('#swDone')
+    ev("ACT.openSw()"); p.click('#swDone'); p.click('[data-act="swAdd"][data-n="5"]'); [p.click('[data-act="swAdd"][data-n="-1"]') for _ in range(2)]; p.fill('#swNote', '置換積分'); p.click('#swDone')
     L = ev("db.log"); assert len(L) == 1 and L[0]["ms"] == 37 * 60000 and L[0]["book"] == "f" and L[0]["note"] == '置換積分' and "manual" not in L[0], L
     assert "Focus Gold 数学III 37分 を記録しました" in toast() and not ev("db.sw") and "今日 37分" in bar() and not p.is_visible('#sw')
     # 終わりが今より先になる分は、始まりを前にずらす
@@ -77,8 +77,11 @@ with sync_playwright() as pw:
     p.click('#stopAll'); away('books'); tap(); assert at() == ["例題3", False] and not ev("db.running") and ev("db.sw.run") == 0, "飛ぶだけで、時計は動かさない"; tap(); assert at() == ["例題3", True] and "例題3 のつづき 2:00" in p.inner_text('#sw')
     close(); ev("goQ('例題4')"); tap(); assert at() == ["例題4", True], "ほかの問題を見ているときは飛ばない"; p.click('[data-act="openRun"]'); assert at() == ["例題3", False]
     ev("()=>{ delete db.last; B('f').rounds[0].items['例題3'].s=NOW+1; }"); away(); tap(); assert at() == ["例題3", False], "前の版の記録"
-    p.click('.dm.t'); away(); tap(); assert at() == [None, True] and p.locator('.swq').count() == 0, "印を付けたら記録の入力"; close()
-    ev("()=>{ db.last={book:'f',round:0,q:'例題99'}; }"); tap(); assert at() == [None, True], "消えた問題"; close(); ev("()=>{ db.sw=null; renderAll(); goQ('例題2'); }")
+    p.click('.dm.t'); away(); tap(); assert at() == ["例題4", False] and not ev("db.running") and ev("db.sw.run") == 0, "印を付けたら、次のまだの問題へ"; tap(); assert "例題4 から始める" in p.inner_text('#sw'); close()
+    ev("()=>{ const t=B('f').rounds[0].items; window.keepT=JSON.stringify(t); t['例題4']={t:0,m:'x'}; t['例題1'].m=null; }"); away(); tap(); assert at() == ["例題5", False], "前のとばした問題より、後ろが先"
+    ev("()=>{ B('f').rounds[0].items['例題5']={t:0,m:'o'}; }"); away(); tap(); assert at() == ["例題1", False], "後ろがなければ、残っている問題へ"
+    ev("()=>{ ['例題1','例題2'].forEach(q=>B('f').rounds[0].items[q].m='o'); }"); away(); tap(); assert at() == [None, True] and p.locator('.swq').count() == 0, "全部済みなら記録の入力"; close(); ev("()=>{ B('f').rounds[0].items=JSON.parse(keepT); }")
+    ev("()=>{ db.last={book:'f',round:0,q:'例題99'}; }"); tap(); assert at() == ["例題4", False], "消えた問題"; ev("()=>{ db.sw=null; renderAll(); goQ('例題2'); }")
     # iPhone アプリの中では、計測の様子がアプリに伝わる（ロック画面の表示用）。変わったときだけ
     ev("()=>{ window.told=[]; window.ReactNativeWebView={postMessage:m=>told.push(JSON.parse(m))}; db.sw=null; db.running=null; bookId='f'; openQ='例題2'; renderAll(); renderAll(); }"); assert ev("told") == [{"type":"sw","sw":None}]
     p.click('#startQ'); m = ev("told.at(-1).sw"); assert ev("told.length") == 2 and m["name"] == "Focus Gold 数学III" and m["sub"] == "例題2 を計測中" and not m["paused"] and m["color"].startswith('#') and ev("NOW - told.at(-1).sw.start === swMs()"), m
