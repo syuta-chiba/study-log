@@ -923,7 +923,7 @@ function noRange(v){
 // 問題を開く。問題の計測中に別の問題を開いたら、計測中の問題は止める（時間が進み続けないように）。ストップウォッチは止めない
 function goQ(q){
   const r = db.running;
-  if(r && r.type === 'q' && !isRunQ(B(bookId), B(bookId).cur, q)){ const name = lab(r.q, B(r.book)); stopQ(); save(); toast(name + ' をストップしました'); }
+  if(r && r.type === 'q' && !isRunQ(B(bookId), B(bookId).cur, q)){ stopQ(); save(); }
   openQ = q; renderAll();
 }
 const ACT = {
@@ -978,7 +978,7 @@ const ACT = {
     else {   // 教材の時計の中で問題をはかる。止まっていれば一緒に動かす（問題の時間が、教材の時間より長くならないように）
       if(db.sw && !swHolds(b)) return ACT.openSw({book:b.id});      // 別の教材の分が残っている。先に記録かリセットをしてもらう
       if(!db.sw) swSel = {sub:b.subjectId, book:b.id};
-      if(!db.sw || !db.sw.run){ swStart(); toast(`「${swName(db.sw)}」の時計も動かしました`); }
+      if(!db.sw || !db.sw.run) swStart();
       startQ(b, b.cur, openQ); }
     save(); renderAll(); },
   stopAll(){ swStop(); save(); renderAll(); },

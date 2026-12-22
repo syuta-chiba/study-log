@@ -61,8 +61,9 @@ with sync_playwright() as pw:
     p.click('#nextQ'); p.click('#startQ'); go(1); p.click('#sbar'); assert "例題2 を計測中" in p.inner_text('#sw'); p.click('.swgo'); go(9); assert not ev("db.running") and IT('例題2') == 60000, "一時停止で問題も止まる"
     # 問題をスタートすると、止まっている・まだない教材の時計も一緒に動く
     close(); c0 = ev("swMs()"); p.click('#startQ'); go(2); assert ev("db.sw.run > 0 && db.sw.book === 'f'") and ev("swMs()") == c0 + 120000 and IT('例題2') == 60000 and p.inner_text('#watch') == "3:00", "一時停止中なら再開"
-    ev("()=>{ stopQ(); db.sw=null; save(); renderAll(); }"); p.click('#startQ'); assert "時計も動かしました" in toast(); go(2); assert clock() == "2:00" and "例題2 5:00" in bar(); shot("nest")
+    ev("()=>{ stopQ(); db.sw=null; save(); renderAll(); }"); ev("$('#toast').textContent=''"); p.click('#startQ'); assert toast() == ""; go(2); assert clock() == "2:00" and "例題2 5:00" in bar(); shot("nest")
     p.click('#startQ'); go(1); assert clock() == "3:00" and not ev("db.running") and ev("db.log.length") == n, "問題を止めても教材の時計は続く"
+    p.click('#startQ'); p.click('#nextQ'); assert not ev("db.running") and toast() == "", "止まった・動いたの知らせは出さない"; p.click('#prevQ')
     # 両方止める
     assert p.is_enabled('#stopAll'); p.click('#startQ'); go(2); t1 = IT('例題2'); shot("both")
     p.click('#stopAll'); go(9); assert not ev("db.running") and ev("db.sw.run") == 0 and clock() == "5:00" and IT('例題2') == t1 + 120000 and p.is_disabled('#stopAll') and ev("db.log.length") == n and "止めました" not in toast()
