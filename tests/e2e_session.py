@@ -55,11 +55,20 @@ with sync_playwright() as pw:
     # はかっている途中でも、別の分を手で入れられる（はかっている分はそのまま）
     ev("ACT.openSw({book:'f'})"); p.click('.swgo'); go(3); p.click('#sw [data-k="rec"]'); p.click('.swpick'); p.click('#form [data-book="g"]'); p.click('[data-act="swAdd"][data-n="5"]'); p.click('#swDone')
     assert ev("[db.log.at(-1).book, db.sw.book, !!db.sw.run]") == ["g", "f", True] and clock() == "3:00"
-    # 問題の時間は別。勉強時間に入らない。ストップウォッチも勝手に動かない
+    # 問題の時間は、教材の時計の中に入る。勉強時間に二重に足さない
     n = ev("db.log.length"); ev("()=>{ ACT.openBook({id:'f'}); goQ('例題1'); }"); assert top(); p.click('#startQ'); go(5); assert p.inner_text('#watch') == "5:00" and clock() == "8:00" and "例題1 5:00" in bar(); shot("question")
     p.click('.dm.o'); go(1); assert IT('例題1') == 300000 and clock() == "9:00" and ev("db.log.length") == n
     p.click('#nextQ'); p.click('#startQ'); go(1); p.click('#sbar'); assert "例題2 を計測中" in p.inner_text('#sw'); p.click('.swgo'); go(9); assert not ev("db.running") and IT('例題2') == 60000, "一時停止で問題も止まる"
-    p.click('.swreset'); close(); p.click('#startQ'); go(2); assert not ev("db.sw") and "例題2 3:00" in bar() and not p.is_visible('#sbar .t'); p.click('#startQ')
+    # 問題をスタートすると、止まっている・まだない教材の時計も一緒に動く
+    close(); c0 = ev("swMs()"); p.click('#startQ'); go(2); assert ev("db.sw.run > 0 && db.sw.book === 'f'") and ev("swMs()") == c0 + 120000 and IT('例題2') == 60000 and p.inner_text('#watch') == "3:00", "一時停止中なら再開"
+    ev("()=>{ stopQ(); db.sw=null; save(); renderAll(); }"); p.click('#startQ'); assert "時計も動かしました" in toast(); go(2); assert clock() == "2:00" and "例題2 5:00" in bar(); shot("nest")
+    p.click('#startQ'); go(1); assert clock() == "3:00" and not ev("db.running") and ev("db.log.length") == n, "問題を止めても教材の時計は続く"
+    # 科目だけの時計の中でもはかれる。別の教材の時計が残っていたら、先に記録してもらう
+    ev("()=>{ db.sw={ss:NOW,sub:'m',acc:0,run:NOW}; renderAll(); }"); p.click('#startQ'); assert ev("!!db.running && !db.sw.book"); p.click('#startQ')
+    ev("()=>{ db.sw={ss:NOW,sub:'m',book:'g',acc:600000,run:0}; renderAll(); }"); t0 = IT('例題2'); p.click('#startQ'); assert not ev("db.running") and p.is_visible('#sw') and "残っています" in toast() and ev("[db.sw.book,db.sw.acc,db.sw.run]") == ["g", 600000, 0] and IT('例題2') == t0
+    # 計測中に教材を選び直すと、外に出た問題は止まる
+    close(); ev("()=>{ db.sw=null; }"); p.click('#startQ'); p.click('#sbar'); p.click('.swpick'); p.click('#form [data-book="g"]'); assert not ev("db.running") and ev("db.sw.book") == "g" and ev("!!db.sw.run")
+    ev("()=>{ db.sw=null; save(); }"); close()
     p.click('#watch'); p.click('[data-act="timeZero"]'); assert IT('例題2') == 0 and ev("db.log.length") == n
     # 計測中の画面から、区切り → 問題へ（計測は続く）
     ev("()=>{ const b=B('g'); Object.assign(b,{start:224,count:43,prefix:''}); b.secs=[['不定積分',224,228],['置換積分法と部分積分法',229,237],['定積分',238,247],['定積分と微々・区分求積法',248,266]].map(([name,from,to],i)=>({id:'x'+i,name,from,to})); b.rounds[0].items={'238':{t:1,m:'o'}}; bookId=openQ=null; renderAll(); ACT.openSw({book:'g'}); }")

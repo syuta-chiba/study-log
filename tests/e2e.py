@@ -79,7 +79,7 @@ with sync_playwright() as pw:
     # 3. 問題のストップウォッチと ○×△
     p.click('.tile[data-q="s6"]'); p.click('#startQ'); p.wait_for_timeout(1200)
     assert ev(p, "db.running.q") == "s6"
-    p.click('.dm.o'); assert ev(p, "db.running") is None and not ev(p, "db.sw"), "印を付けたら止まる。ストップウォッチは勝手に動かない"
+    p.click('.dm.o'); assert ev(p, "db.running") is None and ev(p, "!!db.sw.run && swMs() >= item(B(bookId), B(bookId).cur, 's6').t"), "印を付けたら問題は止まる。教材の時計は続く"
     it = ev(p, "db.books[0].rounds[0].items.s6"); assert it["m"] == "o" and it["t"] >= 1000 and it["at"]
     p.click('[data-act="resetQ"]'); assert ev(p, "db.books[0].rounds[0].items.s6.t") == 0
     # 小問に分ける → (1) に移る
@@ -126,7 +126,7 @@ with sync_playwright() as pw:
     assert ev(p, "tab") == "home" and ev(p, "openQ") is None
     p.click('#sbar'); p.click('[data-act="openRun"]'); assert ev(p, "tab") == "books" and ev(p, "openQ") == "s9" and ev(p, "$('#detail').classList.contains('show')")
     assert ev(p, "db.running.q") == "s9", "開くだけで止めない"
-    p.click('#startQ'); p.click('[data-act="closeDetail"]'); p.click('[data-act="closeBook"]')
+    p.click('#startQ'); p.click('[data-act="closeDetail"]'); p.click('[data-act="closeBook"]'); ev(p, "()=>{ db.running=db.sw=null; save(); renderAll(); }")
 
     # 3c. 番号の範囲（例題124〜例題266）と区切り
     p.click('[data-act="addBook"]'); p.click('[data-act="bookManual"]'); p.fill('#form input[data-i="1"]', 'フォーカス')
@@ -166,7 +166,7 @@ with sync_playwright() as pw:
     assert "例題124〜例題266" in ev(p, "$('#bList .sec').textContent")
     assert ev(p, "$('.tile[data-q=\"82\"] .id').textContent").startswith("例題124") and ev(p, "$('.tile[data-q=\"81\"] .id').textContent").strip() == "81" and "82" in ev(p, "$('.tile[data-q=\"82\"] .id').textContent")
     p.click('.tile[data-q="224"]'); assert ev(p, "$('#dTitle').textContent").startswith("例題266")
-    p.click('#startQ'); assert "例題266" in p.inner_text('#sbar'); p.click('#startQ'); p.click('[data-act="closeDetail"]')
+    ev(p, "()=>{ db.running=db.sw=null; save(); renderAll(); }"); p.click('#startQ'); assert "例題266" in p.inner_text('#sbar'); p.click('#startQ'); p.click('[data-act="closeDetail"]'); ev(p, "()=>{ db.running=db.sw=null; save(); renderAll(); }")
     shot(p, "label")
     p.click('.sec'); p.fill('#form input[data-i="4"]', ''); p.click('[data-f="ok"]')
     assert ev(p, "$('.tile[data-q=\"82\"] .id').textContent").strip() == "82", "空にすると通し番号に戻る"

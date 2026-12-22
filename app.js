@@ -105,6 +105,8 @@ function elapsedQ(b, ri, q){ const it = b.rounds[ri] && b.rounds[ri].items[q]; l
 function stopQ(){ const r = db.running; if(!r) return; const b = B(r.book); if(b && b.rounds[r.round]) item(b, r.round, r.q).t += Date.now() - r.start; db.running = null; }
 function startQ(b, ri, q){ stopQ(); db.running = {type:'q', book:b.id, round:ri, q, start:Date.now()}; const it = item(b, ri, q); if(!it.s) it.s = Date.now(); }
 function swStart(){ const t = Date.now(); if(!db.sw) db.sw = {ss:t, ...swSel, acc:0}; db.sw.run = t; }
+// ストップウォッチが、この教材（またはその科目だけ）のものか
+const swHolds = b => !!db.sw && (B(db.sw.book) ? db.sw.book === b.id : db.sw.sub === b.subjectId);
 function swStop(){ if(db.sw && db.sw.run){ db.sw.acc = swMs(); db.sw.run = 0; } stopQ(); }   // 休けいなので、計測中の問題も止める
 const isRunBook = b => !!(db.sw && db.sw.run && db.sw.book === b.id);   // この教材のストップウォッチが動いている
 
@@ -271,7 +273,7 @@ function renderHome(){
   if(db.subjects.length) h += '<div class="subjbtns">' + db.subjects.map(s => {
     const on = db.sw && db.sw.run && !B(db.sw.book) && db.sw.sub === s.id;
     return `<button class="subjbtn" data-act="openSw" data-sub="${s.id}">${dot(s.id)}${esc(s.name)}<span class="pl">${on ? '計測中' : '▶'}</span></button>`; }).join('') + '</div>' + recentBtns()
-    + '<div class="hint" style="margin:6px 4px">問題ごとの時間は、教材から問題を開いてはかります（勉強時間とは別です）</div>';
+    + '<div class="hint" style="margin:6px 4px">問題ごとの時間は、教材から問題を開いてはかります（教材の時計も一緒に動きます）</div>';
   else h += `<div class="note">まず科目を登録してください<button class="btn wide" data-act="addSubjects">よく使う科目をまとめて登録</button></div>`;
   // 今日の計画
   const plans = db.books.map(b => ({b, p:plan(b)})).filter(x => x.p);
@@ -930,7 +932,7 @@ const ACT = {
       ${db.subjects.length ? `<div class="hint" style="margin:14px 4px 6px">教材を決めずに、科目だけ</div><div class="subjbtns">${db.subjects.map(s => btn(s.id)).join('')}</div>` : '<div class="note">まず、設定で科目を登録してください</div>'}
       <button class="btn wide" data-sheet="close" style="margin-top:14px">やめる</button>`); },
   pickTo(d){ if(sheetClose) sheetClose(); const b = B(d.book), x = swCur(), v = {sub:b ? b.subjectId : d.sub};
-    if(x && x === db.sw){ x.sub = v.sub; if(b) x.book = b.id; else delete x.book; save(); } else swSel = b ? {...v, book:b.id} : v;
+    if(x && x === db.sw){ x.sub = v.sub; if(b) x.book = b.id; else delete x.book; if(db.running && !(B(db.running.book) && swHolds(B(db.running.book)))) stopQ(); save(); } else swSel = b ? {...v, book:b.id} : v;
     renderAll(); },
   // 計測中の問題の画面を開く
   openRun(){ const r = db.running; if(!r) return; const b = B(r.book); if(!b || !b.rounds[r.round]) return; swOpen = false;
@@ -943,7 +945,11 @@ const ACT = {
   prevQ(){ const ids = unitIds(B(bookId)), i = ids.indexOf(openQ); if(i > 0) goQ(ids[i-1]); },
   nextQ(){ const ids = unitIds(B(bookId)), i = ids.indexOf(openQ); if(i < ids.length - 1) goQ(ids[i+1]); },
   toggleQ(){ const b = B(bookId); if(isRunQ(b, b.cur, openQ)) stopQ();
-    else startQ(b, b.cur, openQ);
+    else {   // 教材の時計の中で問題をはかる。止まっていれば一緒に動かす（問題の時間が、教材の時間より長くならないように）
+      if(db.sw && !swHolds(b)) return ACT.openSw({book:b.id});      // 別の教材の分が残っている。先に記録かリセットをしてもらう
+      if(!db.sw) swSel = {sub:b.subjectId, book:b.id};
+      if(!db.sw || !db.sw.run){ swStart(); toast(`「${swName(db.sw)}」の時計も動かしました`); }
+      startQ(b, b.cur, openQ); }
     save(); renderAll(); },
   mark(d){ const b = B(bookId), it = item(b, b.cur, openQ);
     it.m = it.m === d.m ? null : d.m;
