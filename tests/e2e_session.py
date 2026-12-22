@@ -65,12 +65,19 @@ with sync_playwright() as pw:
     p.click('#startQ'); go(1); assert clock() == "3:00" and not ev("db.running") and ev("db.log.length") == n, "問題を止めても教材の時計は続く"
     # 両方止める
     assert p.is_enabled('#stopAll'); p.click('#startQ'); go(2); t1 = IT('例題2'); shot("both")
-    p.click('#stopAll'); go(9); assert not ev("db.running") and ev("db.sw.run") == 0 and clock() == "5:00" and IT('例題2') == t1 + 120000 and p.is_disabled('#stopAll') and ev("db.log.length") == n and "両方止めました" in toast()
+    p.click('#stopAll'); go(9); assert not ev("db.running") and ev("db.sw.run") == 0 and clock() == "5:00" and IT('例題2') == t1 + 120000 and p.is_disabled('#stopAll') and ev("db.log.length") == n and "止めました" not in toast()
     p.click('#startQ'); go(1); p.click('#startQ'); p.click('#stopAll'); assert ev("db.sw.run") == 0 and clock() == "6:00"
     for wd, ms in ((390, 754000), (390, 3754000), (390, 36754000), (375, 754000), (375, 3754000), (375, 36754000)):
         p.set_viewport_size({"width":wd,"height":664}); ev("ms=>{ const w=$('#watch'); setWatch(w, fmt(ms)); }", ms)
         g = ev("(()=>{ const r=document.createRange(); r.selectNodeContents($('#watch')); const t=r.getBoundingClientRect(), b=$('#stopAll').getBoundingClientRect(); return [b.left-t.right, innerWidth-b.right, t.left] })()"); assert g[0] >= 4 and g[1] >= 8 and g[2] >= 0, (wd, ms, g)
     p.set_viewport_size({"width":390,"height":844}); ev("renderAll()")
+    # 2 つの時計の数字は同時に変わる。細かく 200 回切りかえても、ずれはたまらない（問題の合計は、教材の時計の動いた分をこえない）
+    r = ev('''()=>{ const keep=JSON.stringify(db), n0=NOW, b=B('f'), qs=['例題3','例題4']; qs.forEach(q=>delete b.rounds[0].items[q]); db.running=null; db.sw={ss:NOW,sub:'m',book:'f',acc:12892,run:NOW};
+      let bad=0, x=7; const rnd=n=>(x=(x*1103515245+12345)%2147483648)%n, a0=swMs();
+      for(let i=0;i<200;i++){ const q=qs[i%2]; if(!db.sw.run) swStart(); startQ(b,0,q); const e=()=>elapsedQ(b,0,q), d=Math.floor(swMs()/1000)-Math.floor(e()/1000);
+        for(let k=0;k<12;k++){ NOW+=rnd(700); if(Math.floor(swMs()/1000)-Math.floor(e()/1000)!==d) bad++; } const shown=fmt(e()); if(i%3) stopQ(); else swStop(); if(fmt(e())!==shown) bad++; }
+      const out=[bad, swMs()-a0, qs.reduce((t,q)=>t+b.rounds[0].items[q].t,0), NOW-n0]; NOW=n0; db=JSON.parse(keep); save(); renderAll(); return out; }''')
+    assert r[0] == 0 and r[1] == r[3] and -1000 < r[1] - r[2] < 1000, r
     # 科目だけの時計の中でもはかれる。別の教材の時計が残っていたら、先に記録してもらう
     ev("()=>{ db.sw={ss:NOW,sub:'m',acc:0,run:NOW}; renderAll(); }"); p.click('#startQ'); assert ev("!!db.running && !db.sw.book"); p.click('#startQ')
     ev("()=>{ db.sw={ss:NOW,sub:'m',book:'g',acc:600000,run:0}; renderAll(); }"); t0 = IT('例題2'); p.click('#startQ'); assert not ev("db.running") and p.is_visible('#sw') and "残っています" in toast() and ev("[db.sw.book,db.sw.acc,db.sw.run]") == ["g", 600000, 0] and IT('例題2') == t0

@@ -102,14 +102,17 @@ const swName = w => { const b = w && B(w.book); return b ? b.name : w ? subName(
 const swSub = w => (B(w.book) || {subjectId:w.sub}).subjectId;
 const isRunQ = (b, ri, q) => { const r = db.running; return !!(r && r.type === 'q' && r.book === b.id && r.round === ri && r.q === q); };
 function elapsedQ(b, ri, q){ const it = b.rounds[ri] && b.rounds[ri].items[q]; let t = it ? it.t : 0; if(isRunQ(b, ri, q)) t += Date.now() - db.running.start; return t; }
-function stopQ(){ const r = db.running; if(!r) return; const b = B(r.book); if(b && b.rounds[r.round]) item(b, r.round, r.q).t += Date.now() - r.start; db.running = null; }
-function startQ(b, ri, q){ stopQ(); db.running = {type:'q', book:b.id, round:ri, q, start:Date.now()}; const it = item(b, ri, q); if(!it.s) it.s = Date.now(); }
+// 問題の時計は、教材の時計の秒が変わる瞬間に合わせて数える（2 つの数字が同時に変わる。秒より細かい分は残さないので、何回切りかえても、ずれはたまらない）
+function stopQ(now = Date.now()){ const r = db.running; if(!r) return; const b = B(r.book);
+  if(b && b.rounds[r.round]){ const it = item(b, r.round, r.q); it.t = Math.floor((it.t + now - r.start) / 1000) * 1000; } db.running = null; }
+function startQ(b, ri, q){ stopQ(); const now = Date.now(), w = db.sw, it = item(b, ri, q); it.t = Math.floor(it.t / 1000) * 1000;
+  db.running = {type:'q', book:b.id, round:ri, q, start:now - (w && w.run ? (w.acc + now - w.run) % 1000 : 0)}; if(!it.s) it.s = now; }
 function swStart(){ const t = Date.now(); if(!db.sw) db.sw = {ss:t, ...swSel, acc:0}; db.sw.run = t; }
 // ストップウォッチが、この教材（またはその科目だけ）のものか
 const swHolds = b => !!db.sw && (B(db.sw.book) ? db.sw.book === b.id : db.sw.sub === b.subjectId);
 // 1 時間をこえて幅が広がったら字を小さくする（右の「両方」に重ならないように）
 function setWatch(el, t){ el.textContent = t; el.classList.toggle('long', t.length === 7); el.classList.toggle('xl', t.length > 7); }
-function swStop(){ if(db.sw && db.sw.run){ db.sw.acc = swMs(); db.sw.run = 0; } stopQ(); }   // 休けいなので、計測中の問題も止める
+function swStop(){ const now = Date.now(); stopQ(now); if(db.sw && db.sw.run){ db.sw.acc += now - db.sw.run; db.sw.run = 0; } }   // 休けいなので、計測中の問題も止める
 const isRunBook = b => !!(db.sw && db.sw.run && db.sw.book === b.id);   // この教材のストップウォッチが動いている
 
 /* ---------- 勉強時間の集計 ---------- */
@@ -954,7 +957,7 @@ const ACT = {
       if(!db.sw || !db.sw.run){ swStart(); toast(`「${swName(db.sw)}」の時計も動かしました`); }
       startQ(b, b.cur, openQ); }
     save(); renderAll(); },
-  stopAll(){ swStop(); save(); renderAll(); toast('両方止めました。記録するときは、上のバーから「完了」を押します'); },
+  stopAll(){ swStop(); save(); renderAll(); },
   mark(d){ const b = B(bookId), it = item(b, b.cur, openQ);
     it.m = it.m === d.m ? null : d.m;
     if(it.m) it.at = Date.now(); else delete it.at;
