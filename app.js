@@ -30,7 +30,7 @@ let toastT; function toast(msg){ const t = $('#toast'); t.textContent = msg; t.c
 /* ---------- データ ---------- */
 let db = load();
 function load(){ let d = null; try{ d = JSON.parse(localStorage.getItem(KEY)); }catch(e){} return migrate(d); }
-function emptyDb(){ return {v:2, exams:[], subjects:[], books:[], running:null, log:[], goalMin:0, updatedAt:0, backupAt:null}; }
+function emptyDb(){ return {v:2, exams:[], subjects:[], books:[], running:null, log:[], goalMin:0, weekGoals:[], updatedAt:0, backupAt:null}; }
 // 前の版（s1〜s48 だけ）の記録を「教材 1 つ」として引き継ぐ
 function migrate(d){
   if(d && d.v === 2) return d;
@@ -115,6 +115,26 @@ function studyByDay(){   // {日付: {科目id: ms}}（計測中の分も入れ�
 const sumObj = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
 function rangeTotal(m, from, to, sub){ let t = 0; Object.keys(m).forEach(k => { if(k >= from && k <= to) t += sub ? (m[k][sub] || 0) : sumObj(m[k]); }); return Math.max(0, t); }
 
+/* ---------- 今週の目標 ---------- */
+// weekGoals = [{from:'月曜の日付', min}]（古い順）。その週から先の目標。変えても、前の週の目標はそのまま残る
+function weekGoal(ws){ let g = 0; (db.weekGoals || []).forEach(x => { if(x.from <= ws) g = x.min; }); return g; }
+function setWeekGoal(min){ const ws = weekStart(today());
+  db.weekGoals = (db.weekGoals || []).filter(x => x.from < ws);
+  if(weekGoal(ws) !== min) db.weekGoals.push({from:ws, min}); }
+const weekPct = (ms, min) => Math.floor(ms / (min * 60000) * 100);
+const weekLabel = ws => `${md(ws)}〜${md(addDays(ws, 6))}`;
+function ring(p){   // 達成率の輪（100% をこえたら 1 周のまま、数字だけ増える）
+  const C = 2 * Math.PI * 40, on = C * Math.min(100, p) / 100;
+  return `<svg class="ring${p >= 100 ? ' done' : ''}" viewBox="0 0 100 100" role="img" aria-label="達成率 ${p}%"><circle class="bg" cx="50" cy="50" r="40"/>`
+    + (on ? `<circle class="fg" cx="50" cy="50" r="40" stroke-dasharray="${on} ${C}" transform="rotate(-90 50 50)"/>` : '')
+    + `<text x="50" y="54" text-anchor="middle">${p}</text><text class="u" x="50" y="68" text-anchor="middle">%</text></svg>`;
+}
+function weekNow(m){   // ホームの「今週の目標」の中身（計測中は tick() が書き換える）
+  const t = today(), ws = weekStart(t), ms = rangeTotal(m, ws, t), g = weekGoal(ws), p = weekPct(ms, g), left = g * 60000 - ms;
+  return `<div class="wtop"><div><div class="k">目標</div><div class="v">${fmtH(g * 60000)}</div></div><div><div class="k">結果</div><div class="v res${p >= 100 ? ' done' : ''}">${fmtH(ms)}</div></div></div>${ring(p)}
+    <div class="hint">${left > 0 ? `あと ${fmtH(Math.ceil(left / 60000) * 60000)}（今日を入れて 1日 ${fmtH(Math.ceil(left / 60000 / (7 - daysBetween(ws, t))) * 60000)}）` : '<span class="ok">✓ 達成</span>'}</div>`;
+}
+
 /* ---------- 計画（締切までに 1 日何問） ---------- */
 function plan(b){
   if(!b.target) return null;
@@ -171,6 +191,12 @@ function renderHome(){
   if(subsToday.length) h += '<div style="margin-top:6px">' + subsToday.map(s =>
     `<div style="display:flex; justify-content:space-between">${'<span>' + dot(s.id) + esc(s.name) + '</span>'}<span class="hint" style="font-size:14px" data-live="sub" data-sub="${s.id}">${fmtH(m[t][s.id])}</span></div>`).join('') + '</div>';
   h += '</div>';
+  // 今週の目標
+  const ws = weekStart(t), lws = addDays(ws, -7), lwe = addDays(ws, -1);
+  h += `<h2>今週の目標（${weekLabel(ws)}）</h2><div class="note wgoal">`;
+  h += weekGoal(ws) ? `<div data-live="wgoal">${weekNow(m)}</div><div class="wbtns"><button class="btn" data-act="editWeekGoal">目標を変える</button><button class="btn" data-act="showWeeks">これまでの週</button></div>`
+    : '1週間の目標時間を決めると、どこまで進んだかが輪で出ます<button class="btn wide" data-act="editWeekGoal">今週の目標を決める</button>';
+  h += '</div>';
   // 勉強をはじめる
   h += '<h2>問題なしで勉強をはじめる（単語・暗記など）</h2>';
   if(db.subjects.length) h += '<div class="subjbtns">' + db.subjects.map(s => {
@@ -193,7 +219,6 @@ function renderHome(){
       <div class="s">${esc(b.rounds[b.cur].name)} ${p.done}/${p.total} 問 ・ 締切 ${md(b.target)}${p.daysLeft > 0 ? `（あと ${p.daysLeft} 日）` : ''} ・ 残り ${p.left} 問</div></div>`; }).join('');
   else h += '<div class="note hint" style="font-size:13px">教材に「締切」を入れると、1日に何問やれば間に合うかがここに出ます（教材 → 教材を開く → 設定）</div>';
   // 今週
-  const ws = weekStart(t), lws = addDays(ws, -7), lwe = addDays(ws, -1);
   h += `<h2>今週</h2><div class="cards">
     <div class="card"><div class="k">今週の勉強時間</div><div class="v" data-live="week">${fmtH(rangeTotal(m, ws, t))}</div></div>
     <div class="card"><div class="k">先週</div><div class="v">${fmtH(rangeTotal(m, lws, lwe))}</div></div></div>`;
@@ -344,7 +369,7 @@ function renderAna(){
 }
 
 /* ---------- 記録（勉強時間） ---------- */
-let chartDays = 14, chartSel = null;
+let chartDays = 14, chartSel = null, weeksShown = 8;
 function renderLog(){
   const m = studyByDay(), t = today(), ws = weekStart(t), ms = t.slice(0, 8) + '01';
   let h = '<h1 class="ttl">勉強時間の記録</h1><div class="cards">';
@@ -361,6 +386,18 @@ function renderLog(){
   h += '<div class="chart">' + chartSvg(m, keys, subs, other) + `<div class="tip" id="tip">${tipText(m, chartSel && keys.includes(chartSel) ? chartSel : t)}</div>`;
   if(subs.length + (other ? 1 : 0) >= 2) h += '<div class="legend">' + subs.map(s => `<span>${dot(s.id)}${esc(s.name)}</span>`).join('') + (other ? `<span>${dot(null)}その他</span>` : '') + '</div>';
   h += '</div><div class="hint" style="margin:4px">棒をタップすると、その日の内訳が出ます</div>';
+  // 週ごとの目標と結果（新しい順）
+  const first = Object.keys(m).filter(k => sumObj(m[k]) > 0).sort()[0];
+  if(first){
+    const n = Math.max(1, daysBetween(weekStart(first), ws) / 7 + 1);
+    h += '<h2 id="weeks">週ごとの目標と結果</h2><div class="rows">';
+    for(let i = 0; i < Math.min(n, weeksShown); i++){
+      const w = addDays(ws, -7 * i), r = rangeTotal(m, w, addDays(w, 6)), g = weekGoal(w), y = w.slice(0, 4) !== t.slice(0, 4) ? w.slice(0, 4) + '/' : '';
+      h += `<div class="rowi week"><div><div class="wk">${y}${weekLabel(w)}${i ? '' : '（今週）'}</div><div class="hint">目標 ${g ? fmtH(g * 60000) : 'なし'}</div><div>結果 <b>${fmtH(r)}</b></div></div>${g ? ring(weekPct(r, g)) : ''}</div>`;
+    }
+    h += '</div>';
+    if(n > weeksShown) h += `<button class="btn wide" data-act="moreWeeks">もっと前の週を見る（残り ${n - weeksShown} 週）</button>`;
+  }
   // 科目ごと
   if(db.subjects.length){
     h += '<h2>科目ごと</h2><table><tr><th>科目</th><th>今日</th><th>今週</th><th>今月</th><th>これまで</th></tr>';
@@ -424,6 +461,8 @@ function renderSet(){
   h += '<button class="btn wide" data-act="addSubject">＋ 科目を追加</button>';
   if(COMMON.some(n => !db.subjects.some(x => x.name === n))) h += `<button class="btn wide" data-act="addSubjects">${COMMON.join('・')} をまとめて登録</button>`;
   h += `<h2>1日の目標時間</h2><div class="rows"><div class="rowi" data-act="editGoal"><span>目標</span><span class="r">${db.goalMin ? fmtH(db.goalMin*60000) : '決めていない'}</span></div></div>`;
+  const wg = weekGoal(weekStart(t));
+  h += `<h2>1週間の目標時間</h2><div class="rows"><div class="rowi" data-act="editWeekGoal"><span>目標</span><span class="r">${wg ? fmtH(wg*60000) : '決めていない'}</span></div></div>`;
   // GitHub
   const c = Sync.cfg;
   h += '<h2>GitHub に自動保存</h2><div class="note">';
@@ -674,6 +713,12 @@ const ACT = {
     if(v.name){ s.name = v.name; save(); renderAll(); } },
   async editGoal(){ const v = await form('1日の目標時間', [{key:'h', label:'時間', type:'number', value:Math.floor((db.goalMin || 0) / 60)}, {key:'m', label:'分', type:'number', value:(db.goalMin || 0) % 60, hint:'0時間0分にすると目標なし'}]);
     if(!v) return; db.goalMin = Math.max(0, (v.h || 0) * 60 + (v.m || 0)); save(); renderAll(); },
+  async editWeekGoal(){ const g = weekGoal(weekStart(today()));
+    const v = await form('1週間の目標時間', [{key:'h', label:'時間', type:'number', value:Math.floor(g / 60)}, {key:'m', label:'分', type:'number', value:g % 60, hint:'今週から先の目標が変わります（前の週はそのまま）。0時間0分にすると目標なし'}],
+      {check:v => { const ok = [v.h, v.m].every(x => x === null || (Number.isInteger(x) && x >= 0)) && (v.h || 0) * 60 + (v.m || 0) <= 168 * 60; if(!ok) toast('時間と分を数字で入れてください（168時間まで）'); return ok; }});
+    if(!v) return; setWeekGoal((v.h || 0) * 60 + (v.m || 0)); save(); renderAll(); },
+  showWeeks(){ tab = 'log'; renderAll(); const e = $('#weeks'); if(e) e.scrollIntoView(); },
+  moreWeeks(){ weeksShown += 26; renderAll(); },
   async addManual(){ if(!db.subjects.length) return toast('先に科目を登録してください');
     const v = await form('勉強時間を手で追加', [{key:'sub', label:'科目', type:'select', options:subjectOptions(), value:db.subjects[0].id},
       {key:'date', label:'日付', type:'date', value:today()}, {key:'h', label:'時間', type:'number', value:0}, {key:'m', label:'分', type:'number', value:30}]);
@@ -728,6 +773,7 @@ function tick(){
     if(k === 'run') el.textContent = fmt(Date.now() - r.start);
     else if(k === 'today') el.textContent = fmtH(rangeTotal(m, t, t));
     else if(k === 'week') el.textContent = fmtH(rangeTotal(m, weekStart(t), t));
+    else if(k === 'wgoal'){ const x = weekNow(m); if(el._h !== x) el.innerHTML = el._h = x; }
     else if(k === 'sub') el.textContent = fmtH(rangeTotal(m, t, t, el.dataset.sub));
     else if(k === 'qsum' && bookId){ const b = B(bookId); if(b) el.textContent = fmt(unitIds(b).filter(q => baseOf(q) === el.dataset.base).reduce((a, q) => a + elapsedQ(b, b.cur, q), 0)); }
     else if((k === 'q' || k === 'watch') && bookId){ const b = B(bookId), q = k === 'q' ? el.dataset.q : openQ; if(b && q && isRunQ(b, b.cur, q)) el.textContent = fmt(elapsedQ(b, b.cur, q)); }
@@ -813,6 +859,7 @@ function mdReport(){
   L.push('## 勉強時間', '', '| | 今日 | 今週 | 今月 | これまで |', '|---|---:|---:|---:|---:|');
   L.push(`| **合計** | ${fmtH(rangeTotal(m, t, t))} | ${fmtH(rangeTotal(m, ws, t))} | ${fmtH(rangeTotal(m, mst, t))} | ${fmtH(rangeTotal(m, '0000', t))} |`);
   db.subjects.forEach(s => L.push(`| ${c(s.name)} | ${fmtH(rangeTotal(m, t, t, s.id))} | ${fmtH(rangeTotal(m, ws, t, s.id))} | ${fmtH(rangeTotal(m, mst, t, s.id))} | ${fmtH(rangeTotal(m, '0000', t, s.id))} |`));
+  if(weekGoal(ws)){ const r = rangeTotal(m, ws, t), g = weekGoal(ws); L.push('', `今週の目標: ${fmtH(g * 60000)} ・ 結果 ${fmtH(r)}（${weekPct(r, g)}%）`); }
   const dk = Object.keys(m).filter(k => sumObj(m[k]) >= 60000).sort().reverse().slice(0, 60);
   if(dk.length){ L.push('', '### 日別（新しい順・最大 60 日）', '', '| 日付 | 合計 | 内訳 |', '|---|---:|---|');
     dk.forEach(k => L.push(`| ${dayLabel(k)} | ${fmtH(sumObj(m[k]))} | ${Object.entries(m[k]).filter(([, v]) => v >= 60000).map(([id, v]) => c(subName(id)) + ' ' + fmtH(v)).join('、')} |`)); }

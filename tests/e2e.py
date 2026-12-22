@@ -181,6 +181,23 @@ with sync_playwright() as pw:
     p.click('.chart .col >> nth=13'); assert "合計" in p.inner_text('#tip')
     shot(p, "log")
 
+    # 4b. 今週の目標（変えても前の週の目標は変わらない）
+    p.click('#tabs [data-tab="home"]'); p.click('#v-home [data-act="editWeekGoal"]')
+    p.fill('#form input[data-i="0"]', 'あ'); p.click('[data-f="ok"]')
+    assert ev(p, "document.querySelector('#form').classList.contains('show')"), "数字でなければ閉じない"
+    p.fill('#form input[data-i="0"]', '４２'); p.click('[data-f="ok"]')
+    assert ev(p, "db.weekGoals") == [{"from": ev(p, "weekStart(today())"), "min": 2520}]
+    keep = ev(p, "JSON.stringify([db.log, db.weekGoals])")
+    ev(p, "()=>{ const w=n=>addDays(weekStart(today()),-7*n), sub=db.subjects[0].id; db.weekGoals=[{from:w(2),min:600}]; db.log=[[3,5],[2,3],[1,12]].map(([n,h])=>({d:kd(w(n)).getTime()+3.6e6,ms:h*3.6e6,sub})); setWeekGoal(1200); save(); renderAll(); }")
+    assert ev(p, "[3,2,1,0].map(n=>weekGoal(addDays(weekStart(today()),-7*n)))") == [0, 600, 600, 1200]
+    p.click('[data-act="showWeeks"]')
+    assert p.locator('.week').count() == 4 and p.locator('.week .ring').count() == 3, "目標がない週は輪を出さない"
+    assert [x.split()[0] for x in p.locator('.week .ring').all_text_contents()] == ["0%", "120%", "30%"]
+    ev(p, "()=>{ const s=db.subjects[0].id; startFree(s); db.running.start-=61000; tab='home'; renderAll(); }"); p.wait_for_timeout(400)
+    assert "1分" in p.inner_text('.wgoal .res'), "計測中も増える"
+    ev(p, "k=>{ db.running=null; [db.log, db.weekGoals]=JSON.parse(k); save(); renderAll(); }", keep)
+    shot(p, "goal")
+
     # 5. GitHub に保存（間違ったトークン → 正しいトークン）
     p.click('#tabs [data-tab="set"]'); p.click('[data-act="syncSetup"]')
     p.fill('#form input[type=password]', 'bad'); p.click('[data-f="ok"]'); p.wait_for_timeout(800)

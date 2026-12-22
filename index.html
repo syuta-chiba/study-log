@@ -172,6 +172,17 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 .tip b{font-variant-numeric:tabular-nums}
 .legend{display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; padding:4px 6px 4px}
 
+/* 今週の目標 */
+.ring{display:block; flex:none}
+.ring circle{fill:none; stroke-width:14} .ring .bg{stroke:var(--line)} .ring .fg{stroke:var(--run)} .ring.done .fg{stroke:var(--good)}
+.ring text{font-size:26px; font-weight:700; fill:var(--run)} .ring text.u{font-size:11px; fill:var(--fg)} .ring.done text:not(.u){fill:var(--good)}
+.wgoal .ring{width:170px; margin:8px auto} .wgoal .hint{text-align:center; font-size:13px}
+.wtop{display:flex; justify-content:center; gap:28px; text-align:center}
+.wtop .k{font-size:12px; color:var(--sub)} .wtop .v{font-size:22px; font-weight:700; font-variant-numeric:tabular-nums}
+.wtop .res{color:var(--run)} .wtop .res.done{color:var(--good)}
+.wbtns{display:flex; gap:8px; margin-top:10px} .wbtns .btn{flex:1}
+.week .ring{width:68px} .week .wk{font-size:13px; font-weight:600} .week b{font-variant-numeric:tabular-nums}
+
 /* 入力フォーム */
 #form{background:rgba(0,0,0,.35); justify-content:flex-end}
 .tpicks{display:flex; gap:8px; margin:14px 0 8px}
@@ -266,6 +277,6 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 <div class="toast" id="toast"></div>
 <input type="file" id="bkFile" accept=".json,application/json" style="display:none">
 
-<script src="app.js?v=20261219200913" id="appjs"></script>
+<script src="app.js?v=20261222120315" id="appjs"></script>
 </body>
 </html>
