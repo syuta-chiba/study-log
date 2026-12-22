@@ -251,6 +251,7 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 .cover::before{content:"▤"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--sub); font-size:20px; opacity:.6}
 .cover img{position:absolute; inset:0; width:100%; height:100%; object-fit:contain}
 .cover.on{background:none} .cover.on::before{content:none}
+.hrecs{display:grid; gap:8px; margin-bottom:8px} .hrec{display:flex; gap:12px; align-items:center; width:100%; text-align:left; background:var(--card); border:none; border-radius:12px; padding:12px; color:var(--fg)} .hrec .r{flex:1; min-width:0; display:grid; gap:2px} .hrec .nm{font-size:14px; overflow-wrap:anywhere} .hrec b{font-size:22px; line-height:1.25; font-variant-numeric:tabular-nums} .hrec .tm,.hrec .nt{font-size:12px; color:var(--sub)} .hrec .nt{white-space:pre-wrap; overflow-wrap:anywhere}
 .cover.lg{width:69px; height:96px}
 .bookrow{display:flex; align-items:center; gap:12px}
 .bmain{flex:1; min-width:0; overflow-wrap:anywhere}
@@ -358,6 +359,6 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 <div class="toast" id="toast"></div>
 <input type="file" id="bkFile" accept=".json,application/json" style="display:none">
 
-<script src="app.js?v=20261222205208" id="appjs"></script>
+<script src="app.js?v=20261222205515" id="appjs"></script>
 </body>
 </html>
