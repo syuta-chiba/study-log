@@ -12,9 +12,10 @@ T = Path(tempfile.mkdtemp()); KEY = "k" * 30; now = int(time.time() * 1000); (T 
 DATA = {"v": 2, "subjects": [{"id": "m", "name": "数学", "slot": 0}], "exams": [], "weekGoals": [{"from": "2020-01-06", "min": 600}], "log": [{"d": now - 1000, "ms": 5400000, "sub": "m", "book": "b"}],
         "books": [{"id": "b", "subjectId": "m", "name": "本", "count": 3, "prefix": "q", "parts": {"q2": 2}, "cur": 0, "memo": {"q1": "符号ミス"}, "rounds": [{"name": "1周目", "items": {"q1": {"t": 60000, "m": "t", "at": now}, "q2-1": {"t": 1, "m": "o", "rt": 90000}}}]}]}
 (T / "data.json").write_text(json.dumps(DATA), encoding="utf-8"); (T / "profile.md").write_text("目標は合格", encoding="utf-8")
-fake = T / "fake.py"; fake.write_text("import sys,json,time,pathlib\nsys.stdin.reconfigure(encoding='utf-8'); p=sys.stdin.read(); pathlib.Path(sys.argv[1]).write_text(p,encoding='utf-8'); time.sleep(.6)\n"
+fake = T / "fake.py"; fake.write_text("import sys,json,time,pathlib\nsys.stdin.reconfigure(encoding='utf-8'); p=sys.stdin.read(); pathlib.Path(sys.argv[1]+('.memo' if '今の覚え書き' in p else '')).write_text(p,encoding='utf-8'); time.sleep(.6)\n"
+    "if '今の覚え書き' in p:\n  bad='BADMEMO' in p; print(json.dumps({'result':'こわれた' if bad else '【覚えておくこと】\\n・'+('夜型' if '夜型' in p else '-')+'\\n【これまでの流れ】\\n・x'})); sys.exit()\n"
     "if '本人: BOOM\\n</これ' in p: sys.exit(1)\nprint(json.dumps({'result':'朝です。**q1** から' if '朝のひとことを書いて' in p else '返事です <b>x</b>\\n**太字**'}))", encoding="utf-8")
-env = dict(os.environ, STUDY_CHAT_HOME=str(T), STUDY_CHAT_PORT=str(PORT), STUDY_CHAT_ORIGIN=URL[:-1], STUDY_CHAT_DATA=str(T), STUDY_CHAT_CMD=json.dumps([sys.executable, str(fake), str(T / "prompt.txt")]), PYTHONUTF8="1")
+env = dict(os.environ, STUDY_CHAT_HOME=str(T), STUDY_CHAT_PORT=str(PORT), STUDY_CHAT_ORIGIN=URL[:-1], STUDY_CHAT_DATA=str(T), STUDY_CHAT_NOTE="12", STUDY_CHAT_CMD=json.dumps([sys.executable, str(fake), str(T / "prompt.txt")]), PYTHONUTF8="1")
 run = lambda: subprocess.Popen([sys.executable, str(ROOT / "chat/server.py")], env=env, stdout=subprocess.DEVNULL)
 API = f"http://127.0.0.1:{PORT}/study-chat/"
 def call(path, body=None, key=KEY):
@@ -28,7 +29,7 @@ def up():
     raise SystemExit("サーバーが動きません")
 sp = run()
 try:
-    assert up() == (200, {"msgs": []})
+    assert up() == (200, {"msgs": [], "memory": ""})
     # 合言葉・送り方
     assert call("log", key="wrong")[0] == 401 and call("ask", {"id": "abcdef1", "text": "x"}, key="")[0] == 401 and call("nai")[0] == 404
     assert call("ask", {"id": "abcdef1", "text": ""})[0] == 400 and call("ask", {"id": "../../x", "text": "x"})[0] == 400 and call("ask", {"id": "abcdef1", "text": "x" * 2001})[0] == 400
@@ -56,6 +57,22 @@ try:
         # 返事の途中でサーバーが止まっても、待ちのまま残らない
         call("ask", {"id": "stop123", "text": "b"}); sp.kill(); sp.wait(); p.fill("#chatIn", "とどかない"); p.click("#chatSend"); p.wait_for_function("document.querySelector('#chatList .late')"); assert p.input_value("#chatIn") == "とどかない"
         sp = run(); ms = up()[1]["msgs"]; assert ms[-1]["role"] == "err" and not any(m.get("wait") for m in ms)
+        # 覚え書き: 「覚えて」ですぐ書き直す。次の返事に渡る。画面で読める
+        def say(i, t):
+            assert call("ask", {"id": i, "text": t})[0] == 202
+            for _ in range(80):
+                time.sleep(.1); m = call("log")[1]["msgs"]
+                if not any(x.get("wait") for x in m): return
+            raise SystemExit("返事が来ない")
+        mem = lambda: call("log")[1]["memory"]
+        say("memo001", "夜型だと覚えて"); time.sleep(1.5); assert "夜型" in mem() and "【これまでの流れ】" in mem()
+        noted = json.loads((T / "chat.json").read_text(encoding="utf-8"))["noted"]
+        # 入っていない発言は 30 件を超えても渡す。こわれた覚え書きなら前のものを残し、忘れない
+        cj = json.loads((T / "chat.json").read_text(encoding="utf-8")); base = int(time.time() * 1000)
+        cj["msgs"] += [{"id": f"x{i:06d}", "at": base + i, "role": "me" if i % 2 else "ai", "text": "BADMEMO" if i == 5 else f"はなし{i}"} for i in range(50)]; (T / "chat.json").write_text(json.dumps(cj), encoding="utf-8")
+        time.sleep(.1); say("memo002", "つづき"); pr = (T / "prompt.txt"); time.sleep(1.5)
+        assert "はなし0" in pr.read_text(encoding="utf-8") and "はなし49" in pr.read_text(encoding="utf-8") and "夜型" in mem() and json.loads((T / "chat.json").read_text(encoding="utf-8"))["noted"] == noted
+        p.evaluate("Chat.load()"); p.wait_for_timeout(500); p.click('[data-act="chatMemo"]'); assert "夜型" in p.inner_text(".memo-tx"); p.click('[data-sheet="close"] >> nth=-1')
         p.click('[data-act="closeChat"]'); assert not errs, errs; br.close()
 finally: sp.kill()
 srv.shutdown(); print("chat ok")

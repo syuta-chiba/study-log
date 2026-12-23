@@ -13,7 +13,8 @@ HOME = Path(os.environ.get("STUDY_CHAT_HOME", Path.home() / ".study-chat"))
 PORT = int(os.environ.get("STUDY_CHAT_PORT", "8793"))
 ORIGIN = os.environ.get("STUDY_CHAT_ORIGIN", "https://syuta-chiba.github.io")
 REPO, MODEL = "syuta-chiba/study-data", os.environ.get("STUDY_CHAT_MODEL", "sonnet")
-BASE, MAX_TEXT, MAX_DAY, KEEP = "/study-chat/", 2000, 80, 400
+BASE, MAX_TEXT, MAX_DAY, KEEP = "/study-chat/", 2000, 80, 3000
+RECENT, NOTE = 30, int(os.environ.get("STUDY_CHAT_NOTE", "20"))      # そのまま渡す件数、メモを書き直す間隔（NOTE < RECENT なので、すき間ができない）
 LOCK, WORK = threading.Lock(), threading.Lock()
 MARK = {"o": "○", "x": "×", "t": "△"}
 
@@ -22,6 +23,7 @@ SYSTEM = """あなたは、受験勉強をしている人の学習コーチで�
 - 渡された「記録」の数字だけを根拠にする。記録にないことは「記録からはわかりません」と言い、数字を作らない。計算済みの数字があればそれを使う。「昨日」「今日」の話は、その日の行の数字だけを使い、全体の数字と混ぜない。
 - 数が少ないとき（目安: 10 問未満）は、まだ参考だと一言そえる。
 - むやみにほめない。よくない所もはっきり、責めない言い方で伝える。最後は次にやることを 1 つに絞る。
+- 「覚え書き」は前の対話から覚えていること。自然に使う。覚えて・忘れてと言われたら、そうすると答える（書き直しは自動で行われる）。覚え書きにも対話にもない昔の話は、覚えているふりをしない。
 - 記録を直す・消す、アプリの機能を変えることはできない。頼まれたら、できないと伝える。
 - 数学の質問には解き方を答えてよい。自信がないときはそう言う。
 - 画面は文字だけ。見出し・表・コード・LaTeX は使わない。箇条書きは「・」、強調したい所だけ **太字**。式は x^2、∫、√ のような文字で書く。"""
@@ -31,15 +33,28 @@ DAILY = """今日の朝のひとことを書いてください。3〜4 文。
 3. 今日やることを 1 つ（問題の番号や単元がわかれば具体的に）
 あいさつは短く。前の日と同じ言い方・同じ話題をくり返さない。"""
 
+MEMO = """あなたは、学習コーチの「覚え書き」を書き直す係です。今の覚え書きと、そのあとの新しい対話を渡すので、両方をまとめた新しい覚え書きの全文だけを返してください。次の対話では、古い会話の代わりにこれだけが渡されます。
+形（この 2 つの見出しだけ。箇条書きは「・」）:
+【覚えておくこと】 本人の希望・決めたこと・約束・使っている本・生活の都合・話し方の好み・苦手なところ。日付が大事なら付ける
+【これまでの流れ】 日付ごとに 1〜2 行。何を相談して、何が決まり、何が途中か
+決まり:
+- 今の覚え書きにあることは、本人が取り消した・変わった・「忘れて」と言ったとき以外は残す。変わったことは新しいほうに直す
+- 本人が言ったことと、コーチの提案を区別する。提案は「提案（返事なし）」のように書く
+- 勉強時間や正答率などの数字は、いつも別に渡されるので書かない。書くなら日付を付ける
+- 対話にないことを足さない。全部で 5000 字まで。長くなったら【これまでの流れ】の古い日からまとめて短くする"""
+
 
 def load():
     try: return json.loads((HOME / "chat.json").read_text(encoding="utf-8"))
     except FileNotFoundError: return {"msgs": []}
 
 def store(c):
-    c["msgs"] = c["msgs"][-KEEP:]
+    old, c["msgs"] = c["msgs"][:-KEEP], c["msgs"][-KEEP:]
+    if old:      # 古い分も消さない
+        with open(HOME / "old.jsonl", "a", encoding="utf-8") as f: f.writelines(json.dumps(m, ensure_ascii=False) + "\n" for m in old)
     t = HOME / "chat.json.tmp"; t.write_text(json.dumps(c, ensure_ascii=False), encoding="utf-8"); t.replace(HOME / "chat.json")
 
+def memory(): return (HOME / "memory.md").read_text(encoding="utf-8") if (HOME / "memory.md").exists() else ""
 def key(): return (HOME / "key").read_text().strip()
 
 def gh_file(path):
@@ -129,26 +144,42 @@ def summary(d, now=None):
 
 
 # ---------- 返事を作る ----------
-def ask_claude(prompt):
+def ask_claude(prompt, system=SYSTEM, cap=6000):
     (HOME / "work").mkdir(exist_ok=True)
-    cmd = json.loads(os.environ["STUDY_CHAT_CMD"]) if os.environ.get("STUDY_CHAT_CMD") else ["claude", "-p", "--model", MODEL, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence", "--output-format", "json", "--system-prompt", SYSTEM]
+    cmd = json.loads(os.environ["STUDY_CHAT_CMD"]) if os.environ.get("STUDY_CHAT_CMD") else ["claude", "-p", "--model", MODEL, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence", "--output-format", "json", "--system-prompt", system]
     r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=180, cwd=HOME / "work")
     try: j = json.loads(r.stdout)
     except ValueError: j = {}
     out = (j.get("result") or "").strip()
     if r.returncode or j.get("is_error") or not out:
         print("LLM_STATUS|ng|reason=" + (out or r.stderr or "空の返事")[:300].replace("\n", " "), flush=True); raise RuntimeError("Claude の返事がありませんでした")
-    print("LLM_STATUS|ok|", flush=True); return out[:6000]
+    print("LLM_STATUS|ok|", flush=True); return out[:cap]
+
+def talk_of(ms): return "\n".join(f"[{ts(m['at']):%m/%d %H:%M}] {'本人' if m['role'] == 'me' else 'あなた'}: {m['text'][:1500]}" for m in ms if m["role"] != "err")
+def fresh(c): return [m for m in c["msgs"] if m["at"] > c.get("noted", 0) and m["role"] != "err"]      # まだ覚え書きに入っていない発言
+
+def remember():
+    """覚え書きを書き直す。失敗しても、入っていない発言はそのまま渡し続けるので忘れない"""
+    with LOCK: new = fresh(load())
+    asked = any(m["role"] == "me" and re.search("覚え|おぼえ|忘れ|わすれ", m["text"]) for m in new)
+    if not new or (len(new) < NOTE and not asked): return
+    old = memory()
+    try:
+        t = ask_claude(f"<今の覚え書き>\n{old or '（まだない）'}\n</今の覚え書き>\n\n<新しい対話>\n{talk_of(new)}\n</新しい対話>\n\n新しい覚え書きの全文だけを書いてください。", MEMO, 9000)
+        if "【覚えておくこと】" not in t or (len(old) > 600 and len(t) < len(old) * .5 and not asked): raise RuntimeError("覚え書きの形がおかしいので、前のものを残します")
+    except Exception as e: return print("MEMO_ERR", type(e).__name__, str(e)[:200], flush=True)
+    p = HOME / "memory.md.tmp"; p.write_text(t, encoding="utf-8"); p.replace(HOME / "memory.md")
+    with LOCK: c = load(); c["noted"] = new[-1]["at"]; store(c)
 
 def answer(mid, daily):
     """mid の発言（または朝のひとこと）への返事を作って足す。1 つずつ順番に"""
     with WORK:
         try:
             data = json.loads(gh_file("data.json") or "{}"); prof = gh_file("profile.md") or ""
-            with LOCK: ms = load()["msgs"]
+            with LOCK: c = load(); ms = c["msgs"]; n = max(RECENT, min(200, len(fresh(c)) + 2))
             if not daily: ms = ms[:next(i for i, m in enumerate(ms) if m["id"] == mid) + 1]
-            talk = "\n".join(f"[{ts(m['at']):%m/%d %H:%M}] {'本人' if m['role'] == 'me' else 'あなた'}: {m['text'][:1500]}" for m in ms[-30:] if m["role"] != "err")
-            text = ask_claude(f"<本人について>\n{prof}\n</本人について>\n\n<記録>\n{summary(data)}\n</記録>\n\n<これまでの対話>\n{talk or '（まだない）'}\n</これまでの対話>\n\n" + (DAILY if daily else "対話の最後の、本人の発言に返事をしてください。返事の文だけを書いてください。"))
+            talk = talk_of(ms[-n:])
+            text = ask_claude(f"<本人について>\n{prof}\n</本人について>\n\n<覚え書き（前の対話から、あなたが覚えていること）>\n{memory() or '（まだない）'}\n</覚え書き>\n\n<記録>\n{summary(data)}\n</記録>\n\n<これまでの対話>\n{talk or '（まだない）'}\n</これまでの対話>\n\n" + (DAILY if daily else "対話の最後の、本人の発言に返事をしてください。返事の文だけを書いてください。"))
             new = {"role": "ai", "text": text}
         except Exception as e:
             print("ERR", type(e).__name__, str(e)[:200], flush=True)
@@ -162,6 +193,7 @@ def answer(mid, daily):
                 for x in c["msgs"]:
                     if x["id"] == mid: x.pop("wait", None)
             c["msgs"].append(m); store(c)
+        remember()
         return True
 
 
@@ -181,7 +213,7 @@ class H(BaseHTTPRequestHandler):
         if self.path.split("?")[0] != BASE + "log": return self.out(404, {"error": "ありません"})
         if not self.ok(): return
         with LOCK: ms = load()["msgs"]
-        self.out(200, {"msgs": ms[-60:]})
+        self.out(200, {"msgs": ms[-60:], "memory": memory()})
     def do_POST(self):
         p = self.path.split("?")[0]
         if p not in (BASE + "ask", BASE + "daily"): return self.out(404, {"error": "ありません"})
@@ -204,12 +236,15 @@ class H(BaseHTTPRequestHandler):
 
 
 def push():
-    t = (HOME / "chat.json").read_text(encoding="utf-8") if (HOME / "chat.json").exists() else ""; f = HOME / "pushed.json"
-    if not t or '"wait"' in t or (f.exists() and f.read_text(encoding="utf-8") == t): return
-    r = subprocess.run(["gh", "api", f"repos/{REPO}/contents/chat.json", "--jq", ".sha"], capture_output=True, text=True, timeout=40, stdin=subprocess.DEVNULL)
+    push1("chat.json", "pushed.json"); push1("memory.md", "pushed.md")
+
+def push1(name, mark):
+    t = (HOME / name).read_text(encoding="utf-8") if (HOME / name).exists() else ""; f = HOME / mark
+    if not t or (name == "chat.json" and '"wait"' in t) or (f.exists() and f.read_text(encoding="utf-8") == t): return
+    r = subprocess.run(["gh", "api", f"repos/{REPO}/contents/{name}", "--jq", ".sha"], capture_output=True, text=True, timeout=40, stdin=subprocess.DEVNULL)
     if r.returncode and "404" not in r.stderr: sys.exit("study-data を読めません")
     body = {"message": "対話を保存", "content": base64.b64encode(t.encode()).decode(), **({"sha": r.stdout.strip()} if r.returncode == 0 else {})}
-    r = subprocess.run(["gh", "api", "-X", "PUT", f"repos/{REPO}/contents/chat.json", "--input", "-"], input=json.dumps(body), capture_output=True, text=True, timeout=40)
+    r = subprocess.run(["gh", "api", "-X", "PUT", f"repos/{REPO}/contents/{name}", "--input", "-"], input=json.dumps(body), capture_output=True, text=True, timeout=40)
     if r.returncode: sys.exit("study-data に保存できません: " + r.stderr[:200])
     f.write_text(t, encoding="utf-8")
 

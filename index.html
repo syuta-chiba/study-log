@@ -176,6 +176,7 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 .cm.me{margin-left:auto; width:fit-content} .cm.me .tx{background:var(--run); color:#fff} .cm.me>.hint{text-align:right} .cm.err .tx{color:var(--x)}
 .chatfoot{border-top:1px solid var(--line); background:var(--bg); padding:8px 12px calc(env(safe-area-inset-bottom) + 10px)} .chatq{display:flex; gap:6px; overflow-x:auto; margin-bottom:8px} .chatq .btn{flex:none}
 .chatin{display:flex; gap:8px; align-items:flex-end} .chatin textarea{flex:1; min-width:0; font:inherit; font-size:16px; line-height:1.4; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--fg); resize:none; field-sizing:content; max-height:130px}
+.memo-tx{white-space:pre-wrap; overflow-wrap:anywhere; max-height:55vh; overflow-y:auto; line-height:1.65; -webkit-user-select:text; user-select:text}
 .chatcard{margin-bottom:4px} .chatcard .tx{white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.65; margin-top:2px}
 .chart{background:var(--card); border-radius:12px; padding:10px 8px 6px}
 .chart svg{display:block; width:100%; height:auto}
@@ -367,7 +368,7 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 
 <!-- ストップウォッチ -->
 <div class="layer" id="chat">
-  <div class="lhead"><div class="dnav"><button class="btn" data-act="closeChat">‹ 戻る</button><div class="mid">Claude との対話</div><span style="width:64px"></span></div></div>
+  <div class="lhead"><div class="dnav"><button class="btn" data-act="closeChat">‹ 戻る</button><div class="mid">Claude との対話</div><button class="btn" data-act="chatMemo">覚え書き</button></div></div>
   <div class="lbody" id="chatList"></div>
   <div class="chatfoot"><div class="chatq"><button class="btn sm" data-act="chatAsk" data-t="今日は何をやればいい？">今日やること</button><button class="btn sm" data-act="chatAsk" data-t="今週の進み具合を分析して">今週の分析</button><button class="btn sm" data-act="chatAsk" data-t="今の弱点と、その直し方を教えて">弱点</button><button class="btn sm" data-act="chatAsk" data-t="今のペースだと、この教材はいつ終わりそう？">いつ終わる？</button></div>
     <div class="chatin"><textarea id="chatIn" rows="1" placeholder="質問や、今日の予定など"></textarea><button class="btn primary" data-act="chatSend" id="chatSend">送る</button></div></div>
@@ -391,6 +392,6 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 <div class="toast" id="toast"></div>
 <input type="file" id="bkFile" accept=".json,application/json" style="display:none">
 
-<script src="app.js?v=20261223144401" id="appjs"></script>
+<script src="app.js?v=20261223185022" id="appjs"></script>
 </body>
 </html>

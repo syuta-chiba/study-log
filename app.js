@@ -1508,7 +1508,7 @@ const Chat = {
   when(at){ const k = dayKey(at); return (k === today() ? '今日' : dayLabel(k)) + ' ' + hhmm(at); },
   async load(){
     if(!this.on) return; clearTimeout(this.timer);
-    try{ this.cfg.msgs = (await this.req('log')).msgs || []; this.err = ''; this.store(); }
+    try{ const j = await this.req('log'); this.cfg.msgs = j.msgs || []; this.cfg.memory = j.memory || ''; this.err = ''; this.store(); }
     catch(e){ this.err = e.status ? e.message : '対話のサーバーにつながりません（計測と記録は使えます）'; }
     this.draw(); if(tab === 'home' && !$('#form').classList.contains('show')) renderHome();
     if(this.msgs().some(m => m.wait) && document.visibilityState === 'visible') this.timer = setTimeout(() => this.load(), this.err ? 8000 : 2500);
@@ -1544,6 +1544,7 @@ Object.assign(ACT, {
   closeChat(){ Chat.open = false; $('#chatIn').blur(); Chat.draw(); renderAll(); },
   chatSend(){ const v = $('#chatIn').value.trim(); if(!v || $('#chatSend').disabled) return; if(v.length > 2000) return toast('2000 字までにしてください'); Chat.send(v); },
   chatAsk(d){ if(!$('#chatSend').disabled) Chat.send(d.t); },
+  chatMemo(){ openSheet(`<h3>Claude が覚えていること</h3><div class="note memo-tx">${Chat.cfg.memory ? Chat.text(Chat.cfg.memory) : 'まだありません。話した内容が、20 件くらいごとにここへまとまります'}</div><div class="hint" style="margin:8px 2px">直したいときは、対話で「〇〇を覚えて」「〇〇は忘れて」と送ってください</div><button class="btn wide" data-sheet="close">閉じる</button>`); },
   chatOff(){ if(!confirm('この端末から、対話のつながりを消します。やり取りはサーバーに残ります。よろしいですか？')) return; Chat.cfg = {}; localStorage.removeItem(CHAT_KEY); renderAll(); },
 });
 

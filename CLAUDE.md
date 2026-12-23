@@ -80,6 +80,7 @@
 - アプリの中で、記録を見た Claude と話せます（本人専用）。画面は `app.js` の `Chat`（ホームのいちばん上の `Chat.card()`、`#chat`、設定の「Claude との対話」）。サーバーは VPS で動く `chat/server.py`（127.0.0.1:8793、外へは Caddy の `/study-chat/*`）で、`claude -p` を道具なしで呼びます（サブスク枠）。
 - サーバーは記録（study-data の `data.json`）を**読むだけ**です。数字は `summary()` が Python で計算して渡します。**アプリの数え方（`probs()` など）を変えたら `books_q()` も合わせること。**
 - 流れ: 送る → 先に `Sync.sync()` で今の記録を保存 → `POST ask`（すぐ 202）→ `GET log` を 2.5 秒ごとに見て返事を待つ。朝のひとことは cron が毎朝 7 時に `server.py daily`。やり取りは `server.py push`（10 分ごと、変わったときだけ）で study-data の `chat.json` に写します。
+- 覚え書き（2026-12-23 本人の希望。Claude Code のように、古い話も忘れない）: `claude -p` は毎回まっさらなので、`memory.md`（覚えておくこと・これまでの流れ）＋ 直近 30 件を渡します。まだ覚え書きに入っていない発言（`chat.json` の `noted` より後）は、30 件を超えても渡します。20 件たまるか「覚えて・忘れて」があると、返事のあとに `remember()` が書き直します。原文は消さず、3000 件を超えた分は `old.jsonl` へ。覚え書きは study-data の `memory.md` に写し、履歴で前の版に戻せます。画面の「覚え書き」で読めます。
 - 合言葉とつなぐ先は、QR（`STUDYCHAT1 URL 合言葉`、`useQrText()`）で iPhone に渡し、`study-chat-v1` に入れます。db・リポジトリには入れません。VPS では `~/.study-chat/`（`key`、`chat.json`）。
 - 本人の目標や印の付け方は study-data の `profile.md`（非公開）に書きます。変わったら直してください。**このリポジトリは公開なので、個人のことを書かないこと。**
 - `chat/` を直したら、VPS で `git pull` してから `pkill -u syuta -f chat/server.py; setsid sh ~/study-log/chat/run.sh &` で入れ直します。ログは `~/log/study-chat.out`（`LLM_STATUS|ng|` が失敗）。
