@@ -23,6 +23,7 @@ with sync_playwright() as pw:
     assert p.inner_text('#watch').startswith('1:0') and "読み" in p.inner_text('#sbar .s')
     # 次へ: 止めずに次の読みへ。小問に分けた問題も 1 問
     p.click('#nextQ'); assert ev("db.running.q==='q2-1' && db.running.read===1 && !!db.sw.run") and p.inner_text('#dTitle').strip().startswith('q2') and '(1)' not in p.inner_text('#dTitle')
+    r1 = ev(f"{I}.q1.rt"); p.wait_for_timeout(400); assert ev(f"{I}.q1.rt") == r1, "画面に映っていない前の問題は進まない"
     back(); p.click('#nextQ'); assert ev("db.running.q") == 'q3'; p.click('#stopAll'); assert ev("!db.running && !db.sw.run")
     assert ev(f"{I}.q1.rt>=60000 && {I}['q2-1'].rt>=60000 && {I}.q1.t===0 && !{I}.q1.s && !{I}.q1.m && {I}.q1.ra>0"), ev(f"JSON.stringify({I})")
     # 次は「まだ読んでいない問題」
@@ -39,7 +40,12 @@ with sync_playwright() as pw:
     ev("()=>{ ACT.openQ({q:'q1'}); ACT.qMode({k:'read'}); ACT.editTime(); }"); p.select_option('#tM', '5'); p.select_option('#tS', '0'); p.click('[data-act="timeOk"]'); assert ev(f"{I}.q1.rt===300000 && {I}.q1.t>=60000 && {I}.q1.t<120000")
     p.click('[data-act="resetQ"]'); assert ev(f"!('rt' in {I}.q1) && {I}.q1.t>=60000 && {I}.q1.m==='o'")
     # 読み直しても続きから。開き直しても計測は続く
-    p.click('#startQ'); back(); ev("save()"); p.reload(); assert ev("db.running.read===1"); p.click('#sbar'); p.wait_for_timeout(400); assert ev("openQ==='q1' && qRead===true") and p.inner_text('#watch').startswith('1:0')
+    p.click('#startQ'); back(); ev("save()"); p.reload(); assert ev("db.running.read===1"); p.wait_for_timeout(400); assert ev("openQ==='q1' && qRead===true") and p.inner_text('#watch').startswith('1:0')
+    # 一覧・区切りの一覧へ移ったら、問題の計測だけ止まる
+    p.click('[data-act="closeDetail"]'); assert ev("!db.running && !!db.sw.run && !openQ"); r1 = ev(f"{I}.q1.rt"); p.wait_for_timeout(300); assert ev(f"{I}.q1.rt") == r1
+    ev("()=>{ ACT.openQ({q:'q3'}); ACT.toggleQ(); ACT.openSw(); }"); assert ev("!!db.running"); ev("ACT.swSec({})"); assert ev("!db.running && !!db.sw.run")
+    # 計測中に開き直したら、その問題の画面から始まる
+    ev("()=>{ ACT.openQ({q:'q3'}); ACT.toggleQ(); }"); p.reload(); assert ev("openQ==='q3' && db.running.q==='q3'") and p.is_visible('#watch')
     assert not errs, errs
     br.close()
 srv.shutdown(); print("read ok")

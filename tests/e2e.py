@@ -100,8 +100,8 @@ with sync_playwright() as pw:
     p.click('.part[data-q="s6-2"]'); assert ev(p, "db.running") is None, "小問を切り替えたら止まる"
     assert ev(p, "db.books[0].rounds[0].items['s6-1'].t") >= 1000 and ev(p, "openQ") == "s6-2"
     p.click('#startQ'); p.click('[data-act="nextQ"]'); assert ev(p, "db.running") is None and ev(p, "openQ") == "s6-3", "次へで止まる"
-    p.click('#startQ'); p.click('[data-act="closeDetail"]'); assert ev(p, "db.running.q") == "s6-3", "一覧に戻るだけなら止めない"
-    p.click('.tile.running'); assert ev(p, "db.running.q") == "s6-3" and ev(p, "openQ") == "s6-3", "計測中の問題を開き直しても止めない"
+    p.click('#startQ'); p.click('[data-act="closeDetail"]'); assert ev(p, "!db.running && !!db.sw.run"), "一覧に戻ったら問題だけ止まる（ストップウォッチは続く）"
+    ev(p, "ACT.openQ({q:'s6-3'})"); p.click('#startQ'); ev(p, "ACT.openQ({q:'s6-3'})"); assert ev(p, "db.running.q") == "s6-3" and ev(p, "openQ") == "s6-3", "計測中の問題を開き直しても止めない"
     p.click('[data-act="closeDetail"]'); p.click('.tile[data-q="s7"]')
     assert ev(p, "db.running") is None and ev(p, "openQ") == "s7", "一覧から別の問題を開いたら止まる"
     # 時間を手で直す（時間・分・秒を選ぶ。: は打たない）
@@ -133,10 +133,9 @@ with sync_playwright() as pw:
     assert r["opened"] == c and r["closed"] and "あと 30%" in r["txt"] and "計算ミスがなければ 75%" in r["txt"], r
     p.click('[data-act="closeAna"]'); p.click('[data-act="closeBook"]')
 
-    # 3b. 開き直したあと、上のバーをタップすると計測中の問題に戻る
+    # 3b. 計測中に開き直したら、その問題の画面から始まる（見えない所で進まない）
     p.click('.book'); p.click('.tile[data-q="s9"]'); p.click('#startQ'); p.reload()
-    assert ev(p, "tab") == "home" and ev(p, "openQ") is None
-    p.click('#sbar'); assert not p.is_visible('#sw') and ev(p, "tab") == "books" and ev(p, "openQ") == "s9" and ev(p, "$('#detail').classList.contains('show')")
+    assert not p.is_visible('#sw') and ev(p, "tab") == "books" and ev(p, "openQ") == "s9" and ev(p, "$('#detail').classList.contains('show')")
     assert ev(p, "db.running.q") == "s9", "開くだけで止めない"
     p.click('#startQ'); p.click('[data-act="closeDetail"]'); p.click('[data-act="closeBook"]'); ev(p, "()=>{ db.running=db.sw=null; save(); renderAll(); }")
 

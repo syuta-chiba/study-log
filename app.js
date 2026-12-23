@@ -242,7 +242,7 @@ const swCur = () => (swTab === 'rec' && !swFrom) || !db.sw ? swSel : db.sw;
 const swLocked = () => !!db.sw && swCur() === db.sw;
 function swBook(){ const x = swCur(), b = x && B(x.book);
   return `${b ? coverHtml(b) : ''}<span class="nm">${x ? (b ? '' : dot(swSub(x))) + esc(swName(x)) : '教材か科目を選ぶ'}</span>${swLocked() ? '' : '<span class="pl">›</span>'}`; }
-// 番号のある教材なら、区切り（章など）を並べる。押すと、計測を続けたままその問題の一覧へ
+// 番号のある教材なら、区切り（章など）を並べる。押すと、ストップウォッチは続けたまま（計測中の問題は止める）その問題の一覧へ
 function swSecs(){
   const x = swCur(), b = x && B(x.book); if(!b || b.noq) return '';
   const ps = probs(b, b.rounds[b.cur]), secs = (b.secs || []).slice().sort((p, q) => p.from - q.from);
@@ -1003,6 +1003,8 @@ function stepQ(n){
   if(qRead && isRunQ(b, b.cur, openQ)){ startQ(b, b.cur, q, true); openQ = q; save(); renderAll(); } else goQ(q);
 }
 // 問題を開く。問題の計測中に別の問題を開いたら、計測中の問題は止める（時間が進み続けないように）。ストップウォッチは止めない
+// 画面に映っていない問題の計測は進めない（2026-12-23 本人の希望）。問題の画面を離れたら止める。ストップウォッチは続く
+function leaveQ(){ if(db.running){ stopQ(); save(); } }
 function goQ(q){
   const r = db.running;
   if(r && r.type === 'q' && !isRunQ(B(bookId), B(bookId).cur, q)){ stopQ(); save(); }
@@ -1018,7 +1020,7 @@ const ACT = {
   bar(){ const m = !openQ && nextUp(), b = m && B(m.book); if(b && b.rounds[m.round]) ACT.openRun(); else ACT.openSw(); },
   closeSw(){ swOpen = false; renderAll(); },      // 計測中・一時停止中のものは残る
   swTab(d){ if(d.k === swTab) return; swTab = d.k; swFrom = false; if(db.sw) swSel = {sub:swSub(db.sw), ...(B(db.sw.book) ? {book:db.sw.book} : {})}; $('#swBody').innerHTML = ''; renderAll(); },
-  swSec(d){ const x = swCur(), b = x && B(x.book); if(!b) return;
+  swSec(d){ leaveQ(); const x = swCur(), b = x && B(x.book); if(!b) return;
     swOpen = false; tab = 'books'; bookId = b.id; openQ = null; anaOpen = false; filter = null; renderAll();
     const e = [...document.querySelectorAll('#bList .sec')].find(s => d.id && s.dataset.id === d.id), L = $('#book');
     L.scrollTo(0, e ? L.scrollTop + e.getBoundingClientRect().top - L.querySelector('.lhead').getBoundingClientRect().bottom - 4 : 0); },
@@ -1053,7 +1055,7 @@ const ACT = {
   openBook(d){ bookId = d.id; filter = null; openQ = null; anaOpen = false; renderAll(); $('#book').scrollTo(0, 0); },
   closeBook(){ bookId = null; renderAll(); },
   openQ(d){ goQ(d.q); },
-  closeDetail(){ openQ = null; renderAll(); },
+  closeDetail(){ leaveQ(); openQ = null; renderAll(); },
   prevQ(){ stepQ(-1); }, nextQ(){ stepQ(1); },
   qMode(d){ const b = B(bookId), rd = d.k === 'read'; if(rd === qRead) return; if(isRunQ(b, b.cur, openQ)){ stopQ(); save(); } qRead = rd; renderAll(); },
   toggleQ(){ const b = B(bookId); if(isRunQ(b, b.cur, openQ)) stopQ();
@@ -1562,6 +1564,8 @@ async function checkUpdate(){
 }
 document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') checkUpdate(); });
 
+// 計測中のままアプリが開き直されたら、その問題の画面から始める（見えない所で進まないように）
+{ const r = db.running, b = r && B(r.book); if(b && b.rounds[r.round] && unitIds(b).includes(r.q)){ b.cur = r.round; tab = 'books'; bookId = b.id; openQ = r.q; } }
 renderAll();
 Sync.sync();
 Chat.load();
