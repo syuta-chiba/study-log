@@ -448,6 +448,49 @@ function renderDetail(){
 }
 
 /* ---------- 教材の分析 ---------- */
+// △ = 計算ミス、× = 必要な知識がわかっていなかった（2026-12-23 本人の付け方）。だから ○＋△ = 解き方がわかった問題
+const GOAL_O = 80, SLOW_MIN = 15, FEW = 10, ENOUGH = 50;   // 目標: ○ が 8 割・1 問 15 分以内。FEW 問より少ない数字は「参考」、ENOUGH 問で見通しが安定
+function anaStat(l){
+  const d = l.filter(p => p.m), c = m => d.filter(p => p.m === m).length, tm = d.filter(p => p.t > 0), time = tm.reduce((s, p) => s + p.t, 0);
+  return {all:l.length, n:d.length, o:c('o'), t:c('t'), x:c('x'), know:c('o') + c('t'), timed:tm.length, avg:tm.length ? time / tm.length : 0, fast:tm.filter(p => p.t <= SLOW_MIN * 60000).length};
+}
+function anaOutlook(b){
+  const ps = probs(b, b.rounds[b.cur]), s = anaStat(ps), left = s.all - s.n;
+  let h = `<h2>見通し（${esc(b.rounds[b.cur].name)}）</h2>`;
+  if(!s.n) return h + '<div class="note empty">問題に ○×△ を付けると、ここに見通しが出ます</div>';
+  const row = (name, a, n, goal, note) => { const p = n ? Math.round(a / n * 100) : 0;
+    return `<div class="ol"><div class="l"><span>${name}</span><b>${n ? p + '%' : '—'}<small> ${a}/${n}問</small></b></div><div class="track"><i style="width:${p}%"></i>${goal ? `<em style="left:${goal}%"></em>` : ''}</div><div class="hint">${note}</div></div>`; };
+  const op = Math.round(s.o / s.n * 100);
+  h += '<div class="rows outlook">' + row('解き方がわかった（○＋△）', s.know, s.n, 0, s.x ? `× の ${s.x} 問は、必要な知識からやり直す問題です` : '知識が足りなかった問題はありません')
+    + row('正解した（○）', s.o, s.n, GOAL_O, (op >= GOAL_O ? `目標の ${GOAL_O}% に届いています` : `目標の ${GOAL_O}% まで、あと ${GOAL_O - op}%`) + (s.t ? `。計算ミスがなければ ${Math.round(s.know / s.n * 100)}% でした` : ''))
+    + row(`${SLOW_MIN}分以内に解けた`, s.fast, s.timed, 0, s.timed ? `1問の平均は ${fmt(s.avg)} です` : '時間をはかった問題がまだありません') + '</div>';
+  if(left && s.timed) h += `<div class="note" style="margin-top:8px">残り ${left} 問を解く時間は、今の平均だと<b>約 ${fmtH(left * s.avg)}</b>（復習の時間は入っていません）</div>`;
+  if(s.n < ENOUGH) h += `<div class="hint" style="margin:6px 4px">まだ ${s.n} 問なので、参考の数字です。${ENOUGH} 問くらいたまると安定します</div>`;
+  return h;
+}
+function anaSecs(b){
+  const ps = probs(b, b.rounds[b.cur]), secs = b.secs || []; if(!secs.length) return '';
+  const l = secs.map(x => ({x, s:anaStat(ps.filter(p => secAt(b, p.q) === x))})).filter(r => r.s.all);
+  // 弱い順: 解き方がわかった割合 → 正解の割合。まだ解いていない区切りは最後
+  l.sort((p, q) => (p.s.n ? 0 : 1) - (q.s.n ? 0 : 1) || (p.s.n ? p.s.know / p.s.n - q.s.know / q.s.n || p.s.o / p.s.n - q.s.o / q.s.n : 0) || p.x.from - q.x.from);
+  return '<h2>単元ごと（弱い順）</h2><table class="asec"><tr><th>単元</th><th>済</th><th>わかった</th><th>○</th><th>計算ミス</th><th>平均</th></tr>' + l.map(({x, s}) =>
+    `<tr${s.n && s.n < FEW ? ' class="few"' : ''}><td class="wrap">${esc(x.name)}</td><td>${s.n}/${s.all}</td><td>${pct(s.know, s.n)}</td><td>${pct(s.o, s.n)}</td><td>${s.n ? s.t : '—'}</td><td>${s.timed ? fmt(s.avg) : '—'}</td></tr>`).join('')
+    + `</table>${l.some(r => r.s.n && r.s.n < FEW) ? `<div class="hint" style="margin:6px 4px">うすい字は、まだ ${FEW} 問より少ないので参考です</div>` : ''}`;
+}
+// 解き直す問題: いちばん新しく ○×△ を付けた回の結果で決める。× → △ → ○ でも時間がかかった問題の順
+function redoList(b){
+  const last = {}; b.rounds.forEach(r => probs(b, r).forEach(p => { if(p.m) last[p.q] = p; }));
+  const kind = p => p.m === 'x' ? 0 : p.m === 't' ? 1 : p.t > SLOW_MIN * 60000 ? 2 : 3;
+  return Object.values(last).map(p => ({...p, kind:kind(p)})).filter(p => p.kind < 3).sort((p, q) => p.kind - q.kind || noOf(b, p.q) - noOf(b, q.q));
+}
+function anaRedo(b){
+  const l = redoList(b), K = [['x', '知識からやり直す'], ['t', '計算を直す'], ['', `もっと速く（${SLOW_MIN}分をこえた）`]];
+  let h = `<h2>解き直す問題（${l.length}問）</h2>`;
+  if(!l.length) return h + '<div class="note empty">ありません</div>';
+  K.forEach(([c, name], k) => { const g = l.filter(p => p.kind === k); if(!g.length) return;
+    h += `<div class="hint" style="margin:8px 4px 4px">${c ? `<b class="${c}">${MARK[c]}</b> ` : ''}${name}　${g.length}問</div><div class="redo">` + g.map(p => `<button class="btn sm" data-act="redoQ" data-q="${p.q}">${esc(lab(p.q, b))}${p.t ? `<small> ${fmt(p.t)}</small>` : ''}</button>`).join('') + '</div>'; });
+  return h;
+}
 function renderAna(){
   const b = B(bookId), ids = unitIds(b), np = probs(b, b.rounds[0]).length;   // np = 問題の数（小問に分けても 1 問）
   $('#aTitle').textContent = b.name + ' の分析';
@@ -464,6 +507,7 @@ function renderAna(){
   h += card('解いた問題', `${all.n}<small> 問</small>`) + card('正答率（○の割合）', pct(all.o, all.n));
   h += card('○ / × / △', `<span style="color:var(--o)">${all.o}</span> / <span style="color:var(--x)">${all.x}</span> / <span style="color:var(--t)">${all.t}</span>`);
   h += card('1問の平均時間', avg(all)) + card('合計時間', fmt(all.time)) + card('取り組んだ日数', `${dayKeys.length}<small> 日</small>`) + '</div>';
+  h += anaOutlook(b) + anaSecs(b) + anaRedo(b);
   const r = b.rounds[b.cur], cur = cnt(A.filter(x => x.ri === b.cur)), curDated = dated.filter(x => x.ri === b.cur);
   h += `<h2>ペース（${esc(r.name)}）</h2>`;
   if(curDated.length){
@@ -495,7 +539,7 @@ function renderAna(){
   h += weak.length ? '<div class="rows">' + weak.map(x => `<div class="rowi"><b>${esc(lab(x.q, b))}</b><span class="r">${x.ms.map(m => MARK[m]).join(' → ')}</span></div>`).join('') + '</div>'
     : '<div class="note empty">ありません</div>';
   if(A.length > dated.length) h += `<div class="hint" style="margin-top:12px">日時の記録を始める前に付けた ${A.length - dated.length} 問は、日別とペースには入っていません</div>`;
-  h += '<div class="hint" style="margin-top:8px">正答率 = ○ ÷ 解いた問題（△は正解に入れていません）。日付は○×△を付けた日で数えています</div>';
+  h += '<div class="hint" style="margin-top:8px">正答率 = ○ ÷ 解いた問題（△は正解に入れていません）。△ = 計算ミス、× = 必要な知識がわかっていなかった問題です。日付は○×△を付けた日で数えています</div>';
   $('#aBody').innerHTML = h;
 }
 
@@ -1055,6 +1099,8 @@ const ACT = {
     lines.push($('#bTotal').textContent.replace(/　（.*$/, ''));
     const text = lines.join('\n');
     navigator.clipboard.writeText(text).then(() => toast('コピーしました'), () => prompt('コピーしてください', text)); },
+  redoQ(d){ const b = B(bookId), ids = unitIds(b).filter(q => baseOf(q) === d.q), it = b.rounds[b.cur].items; if(!ids.length) return;
+    anaOpen = false; goQ(ids.find(q => ['x', 't'].includes((it[q] || {}).m)) || ids[0]); },
   openAna(){ anaOpen = true; renderAll(); $('#ana').scrollTo(0, 0); },
   closeAna(){ anaOpen = false; renderAll(); },
   // 教材を追加: まず検索（しなくてもいい）→ 選んだ本か、空のフォームへ

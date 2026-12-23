@@ -119,7 +119,19 @@ with sync_playwright() as pw:
     p.click('.part[data-q="s6-2"]'); assert ev(p, "$('#dMemo').value") == "符号ミス"
     p.click('[data-act="closeDetail"]'); assert ev(p, "!!document.querySelector('.tile[data-q^=\"s6\"] .memo')")
     shot(p, "book")
-    p.click('[data-act="openAna"]'); shot(p, "ana"); p.click('[data-act="closeAna"]'); p.click('[data-act="closeBook"]')
+    p.click('[data-act="openAna"]'); shot(p, "ana")
+    # 分析: △ = 計算ミス、× = 知識。見通し・単元（弱い順）・解き直す問題
+    r = p.evaluate('''()=>{ const keep = JSON.stringify(db), bid = bookId, b = B(bid), no = firstNo(b), q = n => b.prefix + (no + n), M = 60000;
+      b.parts = {}; b.cur = 0; b.rounds = [{name:'1周目', items:{}}, {name:'2周目', items:{}}]; b.secs = [{id:'A', name:'たんげんA', from:no, to:no + 1}, {id:'B', name:'たんげんB', from:no + 2, to:no + 3}];
+      const I = b.rounds[0].items, at = Date.now(); I[q(0)] = {m:'o', t:5*M, at}; I[q(1)] = {m:'t', t:10*M, at}; I[q(2)] = {m:'x', t:20*M, at}; I[q(3)] = {m:'o', t:16*M, at};
+      renderAll(); const s = anaStat(probs(b, b.rounds[0])), txt = document.querySelector('#aBody').innerText, sec = [...document.querySelectorAll('.asec td:first-child')].map(e => e.textContent), kinds = redoList(b).map(x => x.kind + x.q);
+      b.rounds[1].items[q(2)] = {m:'o', t:3*M, at}; const after = redoList(b).map(x => x.kind + x.q); renderAll();
+      document.querySelector('[data-act="redoQ"]').click(); const opened = openQ, closed = !anaOpen;
+      const want = [q(2), q(1), q(3)]; db = JSON.parse(keep); bookId = bid; openQ = null; anaOpen = true; save(); renderAll(); return {s, txt, sec, kinds, after, want, opened, closed}; }''')
+    a, c, d = r["want"]; assert (r["s"]["know"], r["s"]["o"], r["s"]["fast"], r["s"]["avg"]) == (3, 2, 2, 12.75 * 60000), r["s"]
+    assert r["sec"] == ["たんげんB", "たんげんA"] and r["kinds"] == ["0" + a, "1" + c, "2" + d] and r["after"] == ["1" + c, "2" + d], r
+    assert r["opened"] == c and r["closed"] and "あと 30%" in r["txt"] and "計算ミスがなければ 75%" in r["txt"], r
+    p.click('[data-act="closeAna"]'); p.click('[data-act="closeBook"]')
 
     # 3b. 開き直したあと、上のバーをタップすると計測中の問題に戻る
     p.click('.book'); p.click('.tile[data-q="s9"]'); p.click('#startQ'); p.reload()
