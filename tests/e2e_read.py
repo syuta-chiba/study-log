@@ -1,0 +1,45 @@
+"""読みの時間のテスト。
+外部には一切つながない:  python tests/e2e_read.py
+"""
+import functools, http.server, threading
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+ROOT = Path(__file__).resolve().parent.parent
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(ROOT)))
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+URL = f"http://127.0.0.1:{srv.server_address[1]}/"
+with sync_playwright() as pw:
+    br = pw.chromium.launch(); c = br.new_context(viewport={"width": 390, "height": 844}, service_workers="block"); c.set_default_timeout(5000)
+    c.route("**/*", lambda r: r.continue_() if r.request.url.startswith(URL) else r.abort())
+    p = c.new_page(); errs = []; p.on("pageerror", lambda e: errs.append(str(e))); p.on("dialog", lambda d: d.accept()); p.goto(URL + "index.html")
+    ev = lambda js, a=None: p.evaluate(js, a)
+    ev("""()=>{ db=emptyDb(); db.subjects=[{id:'m',name:'数学',slot:0}]; db.books=[{id:'b',subjectId:'m',name:'本',count:4,prefix:'q',parts:{q2:2},target:'',cur:0,rounds:[{name:'1周目',items:{}}]}]; save(); renderAll(); ACT.openBook({id:'b'}); ACT.openQ({q:'q1'}); }""")
+    I = "db.books[0].rounds[0].items"
+    back = lambda: ev("()=>{ db.running.start -= 60000; db.sw.run -= 60000; }")
+    assert p.is_visible('.dmarks'); p.click('#dMode [data-k="read"]'); assert not p.is_visible('.dmarks')
+    p.click('#startQ'); assert ev("db.running.read===1 && !!db.sw.run"); back(); p.wait_for_timeout(300)
+    assert p.inner_text('#watch').startswith('1:0') and "読み" in p.inner_text('#sbar .s')
+    # 次へ: 止めずに次の読みへ。小問に分けた問題も 1 問
+    p.click('#nextQ'); assert ev("db.running.q==='q2-1' && db.running.read===1 && !!db.sw.run") and p.inner_text('#dTitle').strip().startswith('q2') and '(1)' not in p.inner_text('#dTitle')
+    back(); p.click('#nextQ'); assert ev("db.running.q") == 'q3'; p.click('#stopAll'); assert ev("!db.running && !db.sw.run")
+    assert ev(f"{I}.q1.rt>=60000 && {I}['q2-1'].rt>=60000 && {I}.q1.t===0 && !{I}.q1.s && !{I}.q1.m && {I}.q1.ra>0"), ev(f"JSON.stringify({I})")
+    # 次は「まだ読んでいない問題」
+    assert ev("nextUp().q==='q4' && nextUp().read===1")
+    # 読みと解きは別々。切りかえると止まる
+    ev("ACT.openQ({q:'q1'})"); rt = ev(f"{I}.q1.rt"); p.click('#startQ'); p.click('#dMode [data-k="solve"]'); assert ev("!db.running")
+    rt = ev(f"{I}.q1.rt"); p.click('#startQ'); assert ev("!db.running.read"); back(); p.click('.dm.o'); assert ev(f"!db.running && {I}.q1.rt==={rt} && {I}.q1.t>=60000 && {I}.q1.m==='o'")
+    assert ev("nextUp().q==='q2-1' && !nextUp().read")
+    # 一覧・分析・まとめ
+    p.click('[data-act="closeDetail"]'); assert p.locator('.tile .rd').count() == 3 and "読み 3/4問" in p.inner_text('#bTotal')
+    p.click('[data-act="openAna"]'); a = p.inner_text('#aBody'); assert "読みと解き" in a and ev("probs(B('b'),B('b').rounds[0]).filter(x=>x.rt&&!x.m).length") == 2; p.click('[data-act="closeAna"]')
+    assert "読み 1:0" in ev("mdReport()") and "NaN" not in ev("mdReport()")
+    # 手で直す・リセットは、読みだけに効く
+    ev("()=>{ ACT.openQ({q:'q1'}); ACT.qMode({k:'read'}); ACT.editTime(); }"); p.select_option('#tM', '5'); p.select_option('#tS', '0'); p.click('[data-act="timeOk"]'); assert ev(f"{I}.q1.rt===300000 && {I}.q1.t>=60000 && {I}.q1.t<120000")
+    p.click('[data-act="resetQ"]'); assert ev(f"!('rt' in {I}.q1) && {I}.q1.t>=60000 && {I}.q1.m==='o'")
+    # 読み直しても続きから。開き直しても計測は続く
+    p.click('#startQ'); back(); ev("save()"); p.reload(); assert ev("db.running.read===1"); p.click('#sbar'); p.wait_for_timeout(400); assert ev("openQ==='q1' && qRead===true") and p.inner_text('#watch').startswith('1:0')
+    assert not errs, errs
+    br.close()
+srv.shutdown(); print("read ok")

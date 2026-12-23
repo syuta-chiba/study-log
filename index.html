@@ -180,6 +180,8 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 .chart text.dl{fill:var(--fg); font-weight:600}
 .cseg{display:flex; border-radius:9px; overflow:hidden; background:var(--bg)}
 .cseg button{flex:1; min-height:36px; border:0; background:none; color:var(--sub); font-size:14px; font-weight:600}
+#dMode{margin-top:14px; background:var(--line)} #dMode button{min-height:40px} .rdhint{display:none; text-align:center; margin-top:12px} .reading .rdhint{display:block} .reading .dmarks,.reading .parts,.reading .dsplit{display:none}
+.tile .memo.rd{white-space:nowrap; font-variant-numeric:tabular-nums} .tile .memo.rd.on{color:var(--run); border-color:var(--run)} #bTotal{white-space:pre-line}
 .cseg button.on{background:#6b6b70; color:#fff}
 .cnav{display:flex; align-items:center; justify-content:space-between; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; margin:4px 0 2px}
 .cnav button{width:44px; min-height:40px; border:0; background:none; color:var(--fg); font-size:24px; line-height:1}
@@ -327,6 +329,7 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
   <div class="dwhen" id="dWhen"></div>
   <div class="parts" id="dParts"></div>
   <button class="btn dsplit" data-act="split" id="dSplit"></button>
+  <div class="cseg" id="dMode"><button data-act="qMode" data-k="solve">解く</button><button data-act="qMode" data-k="read">読む</button></div>
   <div class="watchrow"><div class="watch" id="watch" data-act="editTime">0:00</div><button class="stopall" data-act="stopAll" id="stopAll" aria-label="問題と教材の時計を両方止める"><i></i>両方</button></div>
   <div class="hint" style="text-align:center">時間をタップすると手で直せます</div>
   <div class="ctrl">
@@ -334,6 +337,7 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
     <button class="circle start" data-act="toggleQ" id="startQ">スタート</button>
   </div>
   <textarea class="dmemo" id="dMemo" rows="3" placeholder="メモ（まちがえた理由、使う公式など）"></textarea>
+  <div class="hint rdhint">「次 ›」を押すと、止めずに次の問題の読みをはかります</div>
   <div class="dmarks">
     <button class="dm o" data-act="mark" data-m="o">○</button>
     <button class="dm x" data-act="mark" data-m="x">×</button>
@@ -374,6 +378,6 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 <div class="toast" id="toast"></div>
 <input type="file" id="bkFile" accept=".json,application/json" style="display:none">
 
-<script src="app.js?v=20261223125910" id="appjs"></script>
+<script src="app.js?v=20261223132607" id="appjs"></script>
 </body>
 </html>

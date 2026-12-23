@@ -85,7 +85,7 @@ function probs(b, r){
   const out = [];
   unitIds(b).forEach(q => { const base = baseOf(q), it = r.items[q] || {}, g = out[out.length - 1];
     const p = g && g.q === base ? g : (out.push({q:base, ms:[], t:0, at:0}), out[out.length - 1]);
-    p.ms.push(it.m || null); p.t += it.t || 0; if(it.at) p.at = Math.max(p.at, it.at); });
+    p.ms.push(it.m || null); p.t += it.t || 0; if(it.rt) p.rt = (p.rt || 0) + it.rt; if(it.at) p.at = Math.max(p.at, it.at); });
   out.forEach(p => { p.m = p.ms.every(Boolean) ? (p.ms.includes('x') ? 'x' : p.ms.includes('t') ? 't' : 'o') : null; if(!p.m || !p.at) p.at = undefined; });
   return out;
 }
@@ -101,23 +101,27 @@ const hms = ms => { const t = Math.floor(ms / 1000); return [t / 3600, t / 60 % 
 const swName = w => { const b = w && B(w.book); return b ? b.name : w ? subName(w.sub) : ''; };
 const swSub = w => (B(w.book) || {subjectId:w.sub}).subjectId;
 const isRunQ = (b, ri, q) => { const r = db.running; return !!(r && r.type === 'q' && r.book === b.id && r.round === ri && r.q === q); };
-function elapsedQ(b, ri, q){ const it = b.rounds[ri] && b.rounds[ri].items[q]; let t = it ? it.t : 0; if(isRunQ(b, ri, q)) t += Date.now() - db.running.start; return t; }
+function elapsedQ(b, ri, q){ const it = b.rounds[ri] && b.rounds[ri].items[q]; let t = it ? it.t : 0; if(isRunQ(b, ri, q) && !db.running.read) t += Date.now() - db.running.start; return t; }
 // 問題の時間は 1 ミリ秒も変えない（止めた時刻 − 始めた時刻）
-function stopQ(now = Date.now()){ const r = db.running; if(!r) return; const b = B(r.book); if(b && b.rounds[r.round]) item(b, r.round, r.q).t += now - r.start; db.running = null; }
-function startQ(b, ri, q){ stopQ(); const now = Date.now(), it = item(b, ri, q); db.running = {type:'q', book:b.id, round:ri, q, start:now}; db.last = {book:b.id, round:ri, q}; if(!it.s) it.s = now; alignSw(now); }
+function stopQ(now = Date.now()){ const r = db.running; if(!r) return; const b = B(r.book); if(b && b.rounds[r.round]) { const it = item(b, r.round, r.q); if(r.read){ it.rt = (it.rt || 0) + now - r.start; it.ra = now; } else it.t += now - r.start; } db.running = null; }
+function startQ(b, ri, q, read){ stopQ(); const now = Date.now(), it = item(b, ri, q), rd = read ? {read:1} : {}; db.running = {type:'q', book:b.id, round:ri, q, start:now, ...rd}; db.last = {book:b.id, round:ri, q, ...rd}; if(!read && !it.s) it.s = now; alignSw(now); }
+// 読み: 解く時間（t）とは別に items[q].rt に入る。小問に分けた問題でも 1 問で 1 つなので、いつも最初の小問に入れる（readIds）
+const readIds = b => unitIds(b).filter((q, i, a) => !i || baseOf(a[i - 1]) !== baseOf(q));
+function elapsedR(b, ri, q){ const it = b.rounds[ri] && b.rounds[ri].items[q]; let t = it ? it.rt || 0 : 0; if(isRunQ(b, ri, q) && db.running.read) t += Date.now() - db.running.start; return t; }
+const elapsedOf = (b, r) => (r.read ? elapsedR : elapsedQ)(b, r.round, r.q), labOf = (b, r) => lab(r.read ? baseOf(r.q) : r.q, b);
 // 次にやる問題: 計測中の問題か、この教材で最後にやった問題から後ろで、まだ ○×△ のない最初の問題（最後の問題がまだなら、それ自身）。後ろになければ先頭から探す。全部済みなら null
 function nextUp(w = swOpen ? swCur() : db.sw){
   if(db.running) return db.running; if(!w) return null;
   const l = db.last, lb = l && B(l.book), b = B(w.book) || (lb && lb.subjectId === w.sub ? lb : null); if(!b || b.noq) return null;
-  const ids = unitIds(b), it = b.rounds[b.cur].items, un = q => !(it[q] && it[q].m), when = q => it[q] ? Math.max(it[q].s || 0, it[q].at || 0) : 0;
+  const read = !!(lb === b && l.read), ids = read ? readIds(b) : unitIds(b), it = b.rounds[b.cur].items, un = q => !(it[q] && (read ? it[q].rt : it[q].m)), when = q => it[q] ? Math.max(it[q].s || 0, it[q].at || 0) : 0;
   let i = lb === b && l.round === b.cur ? ids.indexOf(l.q) : -1;
   if(i < 0) ids.forEach((q, k) => { if(when(q) && (i < 0 || when(q) >= when(ids[i]))) i = k; });      // last がないときは、いちばん新しい記録で見る
-  const q = ids.slice(Math.max(0, i)).find(un) || ids.find(un); return q ? {book:b.id, round:b.cur, q} : null;
+  const q = ids.slice(Math.max(0, i)).find(un) || ids.find(un); return q ? {book:b.id, round:b.cur, q, ...(read ? {read:1} : {})} : null;
 }
 // 上の時計のほうを、計測中の問題に合わせる（2 つの数字が同時に変わるように）。
 // adj = 合わせるために足してある分。いつも 0〜1 秒未満に置き直すので、何回切りかえてもたまらず、中の問題の合計より短くもならない
 function alignSw(now = Date.now()){ const r = db.running, w = db.sw, b = r && B(r.book); if(!b || !w || !w.run) return;
-  const raw = w.acc + now - w.run - (w.adj || 0), q = item(b, r.round, r.q).t + now - r.start, adj = (((q - raw) % 1000) + 1000) % 1000;
+  const raw = w.acc + now - w.run - (w.adj || 0), q = (item(b, r.round, r.q)[r.read ? 'rt' : 't'] || 0) + now - r.start, adj = (((q - raw) % 1000) + 1000) % 1000;
   w.acc += adj - (w.adj || 0); w.adj = adj; }
 function swStart(){ const t = Date.now(); if(!db.sw) db.sw = {ss:t, ...swSel, acc:0}; db.sw.run = t; }
 function swStop(){ const now = Date.now(); stopQ(now); if(db.sw && db.sw.run){ db.sw.acc += now - db.sw.run; db.sw.run = 0; } }   // 休けいなので、計測中の問題も止める
@@ -195,12 +199,13 @@ function plan(b){
 
 /* ---------- 画面の状態 ---------- */
 let tab = 'home', bookId = null, openQ = null, anaOpen = false, filter = null;
+let qRead = null;    // 問題の画面が「読む」か。null = まだ決めていない（最後にはかったほうに合わせる）
 
 // iPhone アプリ（study-log-ios）の中で開いているときだけ、計測の様子を知らせる。ロック画面に時間を出すため。Safari やホーム画面の版では何もしない
 let toldApp;
 function tellApp(){
   const n = window.ReactNativeWebView; if(!n) return; const w = db.sw, r = db.running, b = r && B(r.book);
-  const s = JSON.stringify({type:'sw', sw:w ? {name:swName(w), sub:!w.run ? '一時停止中' : b ? lab(r.q, b) + ' を計測中' : '計測中', color:getComputedStyle(document.documentElement).getPropertyValue('--c' + (S(swSub(w)) || {slot:8}).slot).trim() || '#8e8e93',
+  const s = JSON.stringify({type:'sw', sw:w ? {name:swName(w), sub:!w.run ? '一時停止中' : b ? labOf(b, r) + (r.read ? ' を読み中' : ' を計測中') : '計測中', color:getComputedStyle(document.documentElement).getPropertyValue('--c' + (S(swSub(w)) || {slot:8}).slot).trim() || '#8e8e93',
     paused:!w.run, start:w.run ? w.run - w.acc : 0, total:w.run ? 0 : w.acc} : null});
   if(s !== toldApp){ toldApp = s; n.postMessage(s); }
 }
@@ -224,7 +229,7 @@ function renderAll(){
 // いちばん上にいつも出ている勉強時間
 function renderBar(){
   const r = db.running, w = db.sw, on = !!(w && w.run), q = r && B(r.book), t = today();
-  const qt = q ? `<b>${esc(lab(r.q, q))} <span data-live="rq">${fmt(elapsedQ(q, r.round, r.q))}</span></b> ・ ` : '';
+  const qt = q ? `<b>${esc(labOf(q, r))}${r.read ? ' 読み' : ''} <span data-live="rq">${fmt(elapsedOf(q, r))}</span></b> ・ ` : '';
   $('#sbar').classList.toggle('on', !!w); $('#sbar').classList.toggle('run', on);
   $('#sbar .n').innerHTML = w ? dot(swSub(w)) + esc(swName(w)) : '勉強時間';
   $('#sbar .s').innerHTML = qt + (w && !on ? '一時停止中 ・ ' : '') + `今日 ${fmtH(rangeTotal(studyByDay(), t, t))}`;
@@ -253,7 +258,7 @@ function renderSw(){
   // 計測を始めたら、記録するかリセットするまで教材は変えられない（まちがえたときは、記録したあとに直せる）
   const pick = swLocked() ? `<div class="subjbtn swpick" id="swBook">${swBook()}</div>` : `<button class="subjbtn swpick" id="swBook" data-act="pickRun">${swBook()}</button>`;
   if(!rec){ $('#swBody').innerHTML = pick + `<div class="watch${on ? ' on' : ''}" data-live="sw">${hms(swMs())}</div>
-    ${mb ? `<button class="btn swq" data-act="openRun">${esc(lab(mid.q, mb))} ${r ? 'を計測中' : elapsedQ(mb, mid.round, mid.q) ? 'のつづき' : 'から始める'} ${r || elapsedQ(mb, mid.round, mid.q) ? `<b${r ? ' data-live="rq"' : ''}>${fmt(elapsedQ(mb, mid.round, mid.q))}</b> ` : ''}›</button>` : ''}
+    ${mb ? `<button class="btn swq" data-act="openRun">${esc(labOf(mb, mid))} ${r ? (r.read ? 'を読み中' : 'を計測中') : elapsedOf(mb, mid) ? 'のつづき' : mid.read ? 'から読む' : 'から始める'} ${r || elapsedOf(mb, mid) ? `<b${r ? ' data-live="rq"' : ''}>${fmt(elapsedOf(mb, mid))}</b> ` : ''}›</button>` : ''}
     ${swSecs()}
     <button class="btn swgo${on ? ' on' : ''}" data-act="swGo">${on ? '一時停止' : w ? '再開' : 'スタート'}</button>
     <button class="btn swreset" data-act="swReset"${w && !on ? '' : ' disabled'}>リセット</button>
@@ -387,8 +392,8 @@ function renderBook(){
   const PS = probs(b, R), pm = {}; PS.forEach(p => { c[p.m || 'none']++; pm[p.q] = p.m; });
   ids.forEach(q => { total += elapsedQ(b, ri, q); });
   $('#bStats').innerHTML = ['o','x','t','none'].map(k => `<div class="stat ${k}${filter === k ? ' on' : ''}" data-act="filter" data-f="${k}"><b>${c[k]}</b>${k === 'none' ? '未' : MARK[k]}</div>`).join('');
-  const done = PS.length - c.none;
-  $('#bTotal').textContent = `合計 ${fmt(total)}　・　${done}/${PS.length}問` + (done ? `　・　正答率 ${Math.round(c.o/done*100)}%` : '') + (filter ? '　（絞り込み中）' : '');
+  const done = PS.length - c.none, rdN = PS.filter(p => p.rt).length, rdT = readIds(b).reduce((a, q) => a + elapsedR(b, ri, q), 0);
+  $('#bTotal').textContent = `合計 ${fmt(total)}　・　${done}/${PS.length}問` + (done ? `　・　正答率 ${Math.round(c.o/done*100)}%` : '') + (filter ? '　（絞り込み中）' : '') + (rdN ? `\n読み ${rdN}/${PS.length}問　・　${fmt(rdT)}` : '');
   // 一覧は 1 問 1 行。小問に分けた問題も 1 行にまとめ、印を並べて出す（中の (1)(2) は問題の画面で切り替える）
   const groups = []; ids.forEach(q => { const g = groups[groups.length - 1];
     if(g && g.base === baseOf(q)) g.subs.push(q); else groups.push({base:baseOf(q), subs:[q]}); });
@@ -399,7 +404,7 @@ function renderBook(){
   const secHead = x => { const sp = PS.filter(p => secOf(p.q) === x), d = sp.filter(p => p.m).length, o = sp.filter(p => p.m === 'o').length;
     const t = ids.filter(q => secOf(baseOf(q)) === x).reduce((a, q) => a + elapsedQ(b, ri, q), 0), sq = sp;
     return `<div class="sec" data-act="editSec" data-id="${x.id}"><div class="n">${esc(x.name)} <span>${x.ls != null ? `${esc(x.lp || '')}${x.ls}〜${esc(x.lp || '')}${x.ls + x.to - x.from}（${esc(b.prefix)}${x.from}〜${x.to}）` : `${esc(b.prefix)}${x.from}〜${x.to}`}</span></div>
-      <div class="s">${d}/${sq.length}問${d ? ' ・ 正答率 ' + Math.round(o/d*100) + '%' : ''}${t ? ' ・ ' + fmt(t) : ''}</div></div>`; };
+      <div class="s">${d}/${sq.length}問${d ? ' ・ 正答率 ' + Math.round(o/d*100) + '%' : ''}${t ? ' ・ ' + fmt(t) : ''}${sp.some(p => p.rt) ? ` ・ 読み ${sp.filter(p => p.rt).length}問` : ''}</div></div>`; };
   let lastSec;
   $('#bList').innerHTML = bookTimeBar(b) + '<div class="grid">' + groups.filter(g => { if(!filter) return true;
       return filter === 'none' ? !pm[g.base] : pm[g.base] === filter; })
@@ -407,15 +412,15 @@ function renderBook(){
       const x = secOf(g.base); let head = '';
       if(x !== lastSec){ head = x ? secHead(x) : (lastSec ? '<div class="sec none">区切りなし</div>' : ''); lastSec = x; }
       const ms = g.subs.map(mk), multi = g.subs.length > 1;
-      const runQ = g.subs.find(q => isRunQ(b, ri, q)), t = g.subs.reduce((a, q) => a + elapsedQ(b, ri, q), 0);
+      const runQ = g.subs.find(q => isRunQ(b, ri, q)), t = g.subs.reduce((a, q) => a + elapsedQ(b, ri, q), 0), runR = runQ && db.running.read, rt = elapsedR(b, ri, g.subs[0]);
       const cls = ms.every(Boolean) ? (ms.includes('x') ? 'x' : ms.includes('t') ? 't' : 'o') : '';   // 全部付いたら色を付ける
       const st = multi
         ? `<span class="st multi">${ms.map(m => m ? `<span class="${m}">${MARK[m]}</span>` : '<span class="n">・</span>').join('')}</span>`
-        : `<span class="st${ms[0] ? '' : ' none'}">${ms[0] ? MARK[ms[0]] : (runQ ? '計測中' : 'まだ')}</span>`;
+        : `<span class="st${ms[0] ? '' : ' none'}">${ms[0] ? MARK[ms[0]] : (runR ? '読み中' : runQ ? '計測中' : 'まだ')}</span>`;
       const open = runQ || g.subs.find(q => !mk(q)) || g.subs[0];   // 計測中か、まだの小問から開く
       return head + `<div class="tile${cls ? ' ' + cls : ''}${runQ ? ' running' : ''}" data-act="openQ" data-q="${open}">
         <div class="id">${esc(shown(b, g.base))} ${seqTag(b, g.base)}${multi ? ` <span class="p">${g.subs.length}問</span>` : ''}</div>
-        <div class="right">${g.subs.some(q => (b.memo || {})[q]) ? '<span class="memo">メモ</span>' : ''}<span class="tm"${runQ ? ` data-live="qsum" data-base="${esc(g.base)}"` : ''}>${t || runQ ? fmt(t) : ''}</span>${st}</div></div>`; }).join('') + '</div>'
+        <div class="right">${rt || runR ? `<span class="memo rd${runR ? ' on' : ''}">読 <span${runR ? ' data-live="rq"' : ''}>${fmt(rt)}</span></span>` : ''}${g.subs.some(q => (b.memo || {})[q]) ? '<span class="memo">メモ</span>' : ''}<span class="tm"${runQ && !runR ? ` data-live="qsum" data-base="${esc(g.base)}"` : ''}>${t || (runQ && !runR) ? fmt(t) : ''}</span>${st}</div></div>`; }).join('') + '</div>'
     + ((b.secs || []).length ? `<button class="btn wide" data-act="listSec">区切りの一覧・直す（${b.secs.length}）</button>` : '')
     + `<button class="btn wide" data-act="addSec">＋ 区切り（章など）を作る</button>`
     + `<div class="hint" style="margin:6px 4px">例: 「2章 微分」を ${esc(b.prefix)}${Math.min(firstNo(b) + 10, lastNo(b))}〜${esc(b.prefix)}${lastNo(b)} のようにまとめられます。区切りごとに「例題124〜」のような表示の名前も付けられます。見出しをタップすると直せます</div>`;
@@ -423,27 +428,31 @@ function renderBook(){
 
 /* ---------- 問題の画面 ---------- */
 function renderDetail(){
-  const b = B(bookId), ri = b.cur, it = b.rounds[ri].items[openQ] || {}, on = isRunQ(b, ri, openQ);
-  const sec = secAt(b, baseOf(openQ));
+  const b = B(bookId), ri = b.cur;
+  if(isRunQ(b, ri, openQ)) qRead = !!db.running.read; else if(qRead === null) qRead = !!(db.last && db.last.read);
+  if(qRead) openQ = readIds(b).find(q => baseOf(q) === baseOf(openQ)) || openQ;
+  const it = b.rounds[ri].items[openQ] || {}, on = isRunQ(b, ri, openQ);
+  const sec = secAt(b, baseOf(openQ)), ms = (qRead ? elapsedR : elapsedQ)(b, ri, openQ);
+  $('#detail').classList.toggle('reading', qRead); document.querySelectorAll('#dMode button').forEach(x => x.classList.toggle('on', (x.dataset.k === 'read') === qRead));
   $('#dSub').innerHTML = dot(b.subjectId) + esc(b.name) + (sec ? ' ・ ' + esc(sec.name) : '') + ' ・ ' + esc(b.rounds[ri].name);
   const mo = $('#dMemo'); if(document.activeElement !== mo) mo.value = (b.memo || {})[openQ] || '';   // 書いている途中は上書きしない
-  $('#dTitle').textContent = lab(openQ, b); { const tg = seqTag(b, baseOf(openQ)); if(tg) $('#dTitle').innerHTML = esc(lab(openQ, b)) + ' ' + tg; }
+  const nm = lab(qRead ? baseOf(openQ) : openQ, b); $('#dTitle').textContent = nm; { const tg = seqTag(b, baseOf(openQ)); if(tg) $('#dTitle').innerHTML = esc(nm) + ' ' + tg; }
   // 小問に分けた問題は、(1)(2)… を足した時間を上に出す（計測中は tick() が書き換える）
   const base = baseOf(openQ), subsAll = unitIds(b).filter(q => baseOf(q) === base), ds = $('#dSum');
-  if(subsAll.length > 1){ ds.innerHTML = `(${subsAll.length}) までの合計 <b data-live="qsum" data-base="${esc(base)}">${fmt(subsAll.reduce((a, q) => a + elapsedQ(b, ri, q), 0))}</b>`; ds.hidden = false; }
+  if(subsAll.length > 1 && !qRead){ ds.innerHTML = `(${subsAll.length}) までの合計 <b data-live="qsum" data-base="${esc(base)}">${fmt(subsAll.reduce((a, q) => a + elapsedQ(b, ri, q), 0))}</b>`; ds.hidden = false; }
   else { ds.innerHTML = ''; ds.hidden = true; }
-  $('#dWhen').innerHTML = (it.s ? '開始 ' + dt(it.s) : 'まだ始めていません') + (it.at && it.m ? '<br>' + MARK[it.m] + 'を付けた日時 ' + dt(it.at) : '');
+  $('#dWhen').innerHTML = qRead ? (it.ra ? '最後に読んだ日時 ' + dt(it.ra) : 'まだ読んでいません') : (it.rt ? '読み ' + fmt(it.rt) + '<br>' : '') + (it.s ? '開始 ' + dt(it.s) : 'まだ始めていません') + (it.at && it.m ? '<br>' + MARK[it.m] + 'を付けた日時 ' + dt(it.at) : '');
   const k = (b.parts || {})[baseOf(openQ)] || 1;
   $('#dSplit').textContent = k > 1 ? `小問の数を変える（今 ${k} 個）` : '(1)(2)… の小問に分ける';
   // 小問の切り替え
   const subs = unitIds(b).filter(q => baseOf(q) === baseOf(openQ));
   $('#dParts').innerHTML = subs.length > 1 ? subs.map(q => { const m = (b.rounds[ri].items[q] || {}).m;
     return `<button class="part${q === openQ ? ' on' : ''}" data-act="openQ" data-q="${q}">(${q.split('-')[1]})<b class="${m || ''}">${m ? MARK[m] : '・'}</b></button>`; }).join('') : '';
-  const w = $('#watch'); w.dataset.live = 'watch'; setWatch(w, fmt(elapsedQ(b, ri, openQ))); w.classList.toggle('on', on);
-  const st = $('#startQ'); st.textContent = on ? 'ストップ' : (elapsedQ(b, ri, openQ) ? '再開' : 'スタート'); st.classList.toggle('on', on);
+  const w = $('#watch'); w.dataset.live = 'watch'; setWatch(w, fmt(ms)); w.classList.toggle('on', on);
+  const st = $('#startQ'); st.textContent = on ? 'ストップ' : (ms ? '再開' : 'スタート'); st.classList.toggle('on', on);
   $('#stopAll').disabled = !(db.running || (db.sw && db.sw.run));      // 問題と、上の教材の時計をまとめて止める
   document.querySelectorAll('.dm').forEach(x => x.classList.toggle('on', it.m === x.dataset.m));
-  const ids = unitIds(b), i = ids.indexOf(openQ);
+  const ids = qRead ? readIds(b) : unitIds(b), i = ids.indexOf(openQ);
   $('#prevQ').disabled = i <= 0; $('#nextQ').disabled = i === ids.length - 1;
 }
 
@@ -477,6 +486,15 @@ function anaSecs(b){
     `<tr${s.n && s.n < FEW ? ' class="few"' : ''}><td class="wrap">${esc(x.name)}</td><td>${s.n}/${s.all}</td><td>${pct(s.know, s.n)}</td><td>${pct(s.o, s.n)}</td><td>${s.n ? s.t : '—'}</td><td>${s.timed ? fmt(s.avg) : '—'}</td></tr>`).join('')
     + `</table>${l.some(r => r.s.n && r.s.n < FEW) ? `<div class="hint" style="margin:6px 4px">うすい字は、まだ ${FEW} 問より少ないので参考です</div>` : ''}`;
 }
+// 読みと解き: 先に読んで、あとから追いかけて解く（2026-12-23 本人のやり方）
+function anaRead(b){
+  const ps = probs(b, b.rounds[b.cur]), rd = ps.filter(p => p.rt), sum = rd.reduce((a, p) => a + p.rt, 0); if(!rd.length) return '';
+  const wait = rd.filter(p => !p.m), a = anaStat(rd), z = anaStat(ps.filter(p => !p.rt)), left = ps.length - rd.length;
+  let h = '<h2>読みと解き</h2><div class="cards">' + [['読んだ問題', `${rd.length}<small> / ${ps.length} 問</small>`], ['読みの平均（1問）', fmt(sum / rd.length)], ['読んで、まだ解いていない', `${wait.length}<small> 問</small>`], ['読みの合計', fmt(sum)]].map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('') + '</div>';
+  if(left) h += `<div class="note" style="margin-top:8px">残り ${left} 問を読む時間は、今の平均だと<b>約 ${fmtH(left * sum / rd.length)}</b></div>`;
+  if(a.n && z.n) h += `<div class="hint" style="margin:6px 4px">正解（○）の割合: 読みをはかった問題 ${pct(a.o, a.n)}（${a.n}問）、はかっていない問題 ${pct(z.o, z.n)}（${z.n}問）</div>`;
+  return h;
+}
 // 解き直す問題: いちばん新しく ○×△ を付けた回の結果で決める。× → △ → ○ でも時間がかかった問題の順
 function redoList(b){
   const last = {}; b.rounds.forEach(r => probs(b, r).forEach(p => { if(p.m) last[p.q] = p; }));
@@ -507,7 +525,7 @@ function renderAna(){
   h += card('解いた問題', `${all.n}<small> 問</small>`) + card('正答率（○の割合）', pct(all.o, all.n));
   h += card('○ / × / △', `<span style="color:var(--o)">${all.o}</span> / <span style="color:var(--x)">${all.x}</span> / <span style="color:var(--t)">${all.t}</span>`);
   h += card('1問の平均時間', avg(all)) + card('合計時間', fmt(all.time)) + card('取り組んだ日数', `${dayKeys.length}<small> 日</small>`) + '</div>';
-  h += anaOutlook(b) + anaSecs(b) + anaRedo(b);
+  h += anaOutlook(b) + anaSecs(b) + anaRead(b) + anaRedo(b);
   const r = b.rounds[b.cur], cur = cnt(A.filter(x => x.ri === b.cur)), curDated = dated.filter(x => x.ri === b.cur);
   h += `<h2>ペース（${esc(r.name)}）</h2>`;
   if(curDated.length){
@@ -900,7 +918,7 @@ function bookSearch(box, q0, onPick){
 }
 
 // 問題ごとの記録（○×△・時間・メモ・小問）があるか。あるときは「番号を使わない」に変えられない
-const hasQRecords = b => b.rounds.some(r => Object.values(r.items || {}).some(it => it && (it.m || it.t || it.s))) || Object.keys(b.memo || {}).length > 0
+const hasQRecords = b => b.rounds.some(r => Object.values(r.items || {}).some(it => it && (it.m || it.t || it.s || it.rt))) || Object.keys(b.memo || {}).length > 0
   || Object.keys(b.parts || {}).length > 0 || db.log.some(l => l.book === b.id && l.q) || !!(db.running && db.running.type === 'q' && db.running.book === b.id);
 
 // 教材を追加・教材の設定で使うフォーム。b があれば設定、なければ追加（pick = 検索で選んだ本）。
@@ -957,7 +975,8 @@ function setQTime(sec){
   const b = B(bookId); if(!b || !openQ) return;
   if(isRunQ(b, b.cur, openQ)) stopQ();
   const it = item(b, b.cur, openQ);
-  it.t = sec*1000; if(!it.s && sec) it.s = Date.now(); save(); renderAll();
+  if(qRead){ it.rt = sec*1000; if(!sec) delete it.ra; else if(!it.ra) it.ra = Date.now(); }
+  else { it.t = sec*1000; if(!it.s && sec) it.s = Date.now(); } save(); renderAll();
 }
 // 教材の「最初の番号〜最後の番号」を確かめる。だめなら toast を出して null
 function secCheck(b, v, self){
@@ -976,6 +995,11 @@ function noRange(v){
   if(!(Number.isInteger(a) && Number.isInteger(z) && a >= 0 && z >= a)) { toast('番号は 0 以上の整数で、最後 ≧ 最初 になるように入れてください'); return null; }
   if(z - a + 1 > 2000){ toast('問題は 2000 問までです'); return null; }
   return {start:a, count:z - a + 1};
+}
+// 前・次の問題へ。読みをはかっている間は、続けて次の問題の読みをはかる（止めずに読み進められるように）
+function stepQ(n){
+  const b = B(bookId), ids = qRead ? readIds(b) : unitIds(b), q = ids[ids.indexOf(openQ) + n]; if(!q) return;
+  if(qRead && isRunQ(b, b.cur, openQ)){ startQ(b, b.cur, q, true); openQ = q; save(); renderAll(); } else goQ(q);
 }
 // 問題を開く。問題の計測中に別の問題を開いたら、計測中の問題は止める（時間が進み続けないように）。ストップウォッチは止めない
 function goQ(q){
@@ -1024,19 +1048,19 @@ const ACT = {
   // 次にやる問題（計測中・つづき・まだの問題）の画面を開く
   openRun(){ const r = nextUp(); if(!r) return; const b = B(r.book); if(!b || !b.rounds[r.round]) return; swOpen = false;
     if(b.cur !== r.round){ b.cur = r.round; save(); }
-    tab = 'books'; bookId = b.id; openQ = r.q; filter = null; anaOpen = false; renderAll(); },
+    tab = 'books'; bookId = b.id; openQ = r.q; qRead = !!r.read; filter = null; anaOpen = false; renderAll(); },
   openBook(d){ bookId = d.id; filter = null; openQ = null; anaOpen = false; renderAll(); $('#book').scrollTo(0, 0); },
   closeBook(){ bookId = null; renderAll(); },
   openQ(d){ goQ(d.q); },
   closeDetail(){ openQ = null; renderAll(); },
-  prevQ(){ const ids = unitIds(B(bookId)), i = ids.indexOf(openQ); if(i > 0) goQ(ids[i-1]); },
-  nextQ(){ const ids = unitIds(B(bookId)), i = ids.indexOf(openQ); if(i < ids.length - 1) goQ(ids[i+1]); },
+  prevQ(){ stepQ(-1); }, nextQ(){ stepQ(1); },
+  qMode(d){ const b = B(bookId), rd = d.k === 'read'; if(rd === qRead) return; if(isRunQ(b, b.cur, openQ)){ stopQ(); save(); } qRead = rd; renderAll(); },
   toggleQ(){ const b = B(bookId); if(isRunQ(b, b.cur, openQ)) stopQ();
     else {   // 教材の時計の中で問題をはかる。止まっていれば一緒に動かす（問題の時間が、教材の時間より長くならないように）
       if(db.sw && !swHolds(b)) return ACT.openSw({book:b.id});      // 別の教材の分が残っている。先に記録かリセットをしてもらう
       if(!db.sw) swSel = {sub:b.subjectId, book:b.id};
       if(!db.sw || !db.sw.run) swStart();
-      startQ(b, b.cur, openQ); }
+      startQ(b, b.cur, openQ, qRead); }
     save(); renderAll(); },
   stopAll(){ swStop(); save(); renderAll(); },
   mark(d){ const b = B(bookId), it = item(b, b.cur, openQ);
@@ -1046,12 +1070,12 @@ const ACT = {
     save(); renderAll(); },
   resetQ(){ const b = B(bookId), it = item(b, b.cur, openQ);
     if(isRunQ(b, b.cur, openQ)) db.running = null;
-    it.t = 0; delete it.s; save(); renderAll(); },
+    if(qRead){ delete it.rt; delete it.ra; } else { it.t = 0; delete it.s; } save(); renderAll(); },
   // 時間を手で直す: iPhone のタイマーのように、時間・分・秒をくるくる回して選ぶ（: は打たない）
-  editTime(){ const b = B(bookId), sec = Math.floor(elapsedQ(b, b.cur, openQ) / 1000);
+  editTime(){ const b = B(bookId), sec = Math.floor((qRead ? elapsedR : elapsedQ)(b, b.cur, openQ) / 1000);
     const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
     const sel = (id, max, v, unit) => `<div class="tpick"><select id="${id}">${Array.from({length:max + 1}, (_, i) => `<option value="${i}"${i === v ? ' selected' : ''}>${i}</option>`).join('')}</select><span>${unit}</span></div>`;
-    openSheet(`<h3>${esc(lab(openQ, b))} の時間</h3>
+    openSheet(`<h3>${esc(lab(qRead ? baseOf(openQ) : openQ, b))} の${qRead ? '読みの' : ''}時間</h3>
       <div class="tpicks">${sel('tH', Math.max(9, h), h, '時間')}${sel('tM', 59, m, '分')}${sel('tS', 59, s, '秒')}</div>
       <div class="hint" style="margin:0 2px 10px">数字をタップすると、回して選べます</div>
       <div style="display:flex; gap:8px"><button class="btn" style="flex:1" data-sheet="close">やめる</button><button class="btn" style="flex:1" data-act="timeZero">0 にする</button><button class="btn primary" style="flex:1" data-act="timeOk">決める</button></div>`); },
@@ -1100,7 +1124,7 @@ const ACT = {
     const text = lines.join('\n');
     navigator.clipboard.writeText(text).then(() => toast('コピーしました'), () => prompt('コピーしてください', text)); },
   redoQ(d){ const b = B(bookId), ids = unitIds(b).filter(q => baseOf(q) === d.q), it = b.rounds[b.cur].items; if(!ids.length) return;
-    anaOpen = false; goQ(ids.find(q => ['x', 't'].includes((it[q] || {}).m)) || ids[0]); },
+    anaOpen = false; qRead = false; goQ(ids.find(q => ['x', 't'].includes((it[q] || {}).m)) || ids[0]); },
   openAna(){ anaOpen = true; renderAll(); $('#ana').scrollTo(0, 0); },
   closeAna(){ anaOpen = false; renderAll(); },
   // 教材を追加: まず検索（しなくてもいい）→ 選んだ本か、空のフォームへ
@@ -1277,9 +1301,9 @@ function tick(){
     const k = el.dataset.live;
     if(k === 'run') el.textContent = fmt(swMs());
     else if(k === 'sw') el.textContent = hms(swMs());
-    else if(k === 'rq'){ const b = r && B(r.book); if(b) el.textContent = fmt(elapsedQ(b, r.round, r.q)); }
+    else if(k === 'rq'){ const b = r && B(r.book); if(b) el.textContent = fmt(elapsedOf(b, r)); }
     else if(k === 'qsum' && bookId){ const b = B(bookId); if(b) el.textContent = fmt(unitIds(b).filter(q => baseOf(q) === el.dataset.base).reduce((a, q) => a + elapsedQ(b, b.cur, q), 0)); }
-    else if((k === 'q' || k === 'watch') && bookId){ const b = B(bookId), q = k === 'q' ? el.dataset.q : openQ; if(b && q && isRunQ(b, b.cur, q)) setWatch(el, fmt(elapsedQ(b, b.cur, q))); }
+    else if((k === 'q' || k === 'watch') && bookId){ const b = B(bookId), q = k === 'q' ? el.dataset.q : openQ; if(b && q && isRunQ(b, b.cur, q)) setWatch(el, fmt(elapsedOf(b, r))); }
   });
 }
 setInterval(tick, 250);
@@ -1380,11 +1404,11 @@ function mdReport(){
       const tm = ids.reduce((a, q) => a + ((r.items[q] || {}).t || 0), 0);
       meta.push(`${c(r.name)}: ${done.length}/${ps.length} 問・正答率 ${pct(o, done.length)}・${fmt(tm)}`); });
     meta.forEach(x => L.push('- ' + x));
-    const rows = ids.filter(q => b.rounds.some(r => r.items[q] && (r.items[q].m || r.items[q].t)));
+    const rows = ids.filter(q => b.rounds.some(r => r.items[q] && (r.items[q].m || r.items[q].t || r.items[q].rt)));
     if(rows.length){
       L.push('', '| 問題 | ' + b.rounds.map(r => c(r.name)).join(' | ') + ' |', '|---|' + b.rounds.map(() => '---|').join(''));
-      rows.forEach(q => L.push(`| ${c(lab(q, b))} | ` + b.rounds.map(r => { const it = r.items[q]; if(!it || !(it.m || it.t)) return '';
-        return [it.m ? MARK[it.m] : '', it.t ? fmt(it.t) : '', it.at ? md(dayKey(it.at)) : ''].filter(Boolean).join(' '); }).join(' | ') + ' |'));
+      rows.forEach(q => L.push(`| ${c(lab(q, b))} | ` + b.rounds.map(r => { const it = r.items[q]; if(!it || !(it.m || it.t || it.rt)) return '';
+        return [it.m ? MARK[it.m] : '', it.t ? fmt(it.t) : '', it.rt ? '読み ' + fmt(it.rt) : '', it.at ? md(dayKey(it.at)) : ''].filter(Boolean).join(' '); }).join(' | ') + ' |'));
     }
   });
   return L.join('\n') + '\n';
