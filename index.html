@@ -171,6 +171,12 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 .track{position:relative; height:8px; border-radius:4px; background:var(--line); margin:7px 0 5px} .track i{display:block; height:100%; border-radius:4px; background:var(--run)} .track em{position:absolute; top:-3px; width:2px; height:14px; background:var(--fg)}
 .asec .few td:not(:first-child){color:var(--sub)}
 .redo{display:flex; flex-wrap:wrap; gap:8px} .redo small{color:var(--sub); font-weight:400}
+#chat{z-index:22; overflow:hidden} #chatList{flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; padding-bottom:12px; -webkit-user-select:text; user-select:text}
+.cm{max-width:88%; margin:0 0 12px; clear:both} .cm .tx{white-space:pre-wrap; overflow-wrap:anywhere; background:var(--card); border-radius:14px; padding:10px 13px; font-size:15px; line-height:1.65} .cm>.hint{margin:3px 6px}
+.cm.me{margin-left:auto; width:fit-content} .cm.me .tx{background:var(--run); color:#fff} .cm.me>.hint{text-align:right} .cm.err .tx{color:var(--x)}
+.chatfoot{border-top:1px solid var(--line); background:var(--bg); padding:8px 12px calc(env(safe-area-inset-bottom) + 10px)} .chatq{display:flex; gap:6px; overflow-x:auto; margin-bottom:8px} .chatq .btn{flex:none}
+.chatin{display:flex; gap:8px; align-items:flex-end} .chatin textarea{flex:1; min-width:0; font:inherit; font-size:16px; line-height:1.4; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--fg); resize:none; field-sizing:content; max-height:130px}
+.chatcard{margin-bottom:4px} .chatcard .tx{white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.65; margin-top:2px}
 .chart{background:var(--card); border-radius:12px; padding:10px 8px 6px}
 .chart svg{display:block; width:100%; height:auto}
 .chart text{font-size:10px; fill:var(--sub)}
@@ -360,6 +366,13 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 <div id="undo"><span></span><button data-act="undoRec">元に戻す</button></div>
 
 <!-- ストップウォッチ -->
+<div class="layer" id="chat">
+  <div class="lhead"><div class="dnav"><button class="btn" data-act="closeChat">‹ 戻る</button><div class="mid">Claude との対話</div><span style="width:64px"></span></div></div>
+  <div class="lbody" id="chatList"></div>
+  <div class="chatfoot"><div class="chatq"><button class="btn sm" data-act="chatAsk" data-t="今日は何をやればいい？">今日やること</button><button class="btn sm" data-act="chatAsk" data-t="今週の進み具合を分析して">今週の分析</button><button class="btn sm" data-act="chatAsk" data-t="今の弱点と、その直し方を教えて">弱点</button><button class="btn sm" data-act="chatAsk" data-t="今のペースだと、この教材はいつ終わりそう？">いつ終わる？</button></div>
+    <div class="chatin"><textarea id="chatIn" rows="1" placeholder="質問や、今日の予定など"></textarea><button class="btn primary" data-act="chatSend" id="chatSend">送る</button></div></div>
+</div>
+
 <div class="layer" id="sw">
   <div class="lhead"><div class="dnav"><button class="btn" data-act="closeSw">‹ とじる</button><div class="mid">記録の入力</div><button class="btn" id="swDone" data-act="swDone">完了</button></div>
     <div class="seg"><button data-act="swTab" data-k="rec">手動入力</button><button data-act="swTab" data-k="sw">ストップウォッチ</button></div></div>
@@ -378,6 +391,6 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 <div class="toast" id="toast"></div>
 <input type="file" id="bkFile" accept=".json,application/json" style="display:none">
 
-<script src="app.js?v=20261223132607" id="appjs"></script>
+<script src="app.js?v=20261223140321" id="appjs"></script>
 </body>
 </html>

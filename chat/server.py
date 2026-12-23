@@ -1,0 +1,219 @@
+"""アプリの中の対話（VPS で動く）。記録を読んで claude -p に答えてもらう。記録（data.json）は読むだけで、書かない。
+  python3 chat/server.py          サービス（127.0.0.1:8793、外へは Caddy の /study-chat/*）
+  python3 chat/server.py daily    毎朝のひとことを頼む（cron）
+  python3 chat/server.py push     やり取りを study-data の chat.json に写す（cron。変わったときだけ）
+秘密と記録は ~/.study-chat/（key = 合言葉、chat.json = やり取り）。公開リポジトリなので、ここに個人のことや合言葉を書かない。
+本人の目標などは study-data の profile.md（非公開）に書く。"""
+import base64, datetime as D, hmac, json, os, re, subprocess, sys, threading, time, urllib.request
+from collections import Counter, defaultdict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HOME = Path(os.environ.get("STUDY_CHAT_HOME", Path.home() / ".study-chat"))
+PORT = int(os.environ.get("STUDY_CHAT_PORT", "8793"))
+ORIGIN = os.environ.get("STUDY_CHAT_ORIGIN", "https://syuta-chiba.github.io")
+REPO, MODEL = "syuta-chiba/study-data", os.environ.get("STUDY_CHAT_MODEL", "sonnet")
+BASE, MAX_TEXT, MAX_DAY, KEEP = "/study-chat/", 2000, 80, 400
+LOCK, WORK = threading.Lock(), threading.Lock()
+MARK = {"o": "○", "x": "×", "t": "△"}
+
+SYSTEM = """あなたは、受験勉強をしている人の学習コーチです。勉強管理アプリの中の小さな対話画面で話します。
+- やさしい日本語で、短く具体的に答える。ふつうは 2〜6 文。くわしく聞かれたときだけ長くする。
+- 渡された「記録」の数字だけを根拠にする。記録にないことは「記録からはわかりません」と言い、数字を作らない。計算済みの数字があればそれを使う。
+- 数が少ないとき（目安: 10 問未満）は、まだ参考だと一言そえる。
+- むやみにほめない。よくない所もはっきり、責めない言い方で伝える。最後は次にやることを 1 つに絞る。
+- 記録を直す・消す、アプリの機能を変えることはできない。頼まれたら、できないと伝える。
+- 数学の質問には解き方を答えてよい。自信がないときはそう言う。
+- 画面は文字だけ。見出し・表・コード・LaTeX は使わない。箇条書きは「・」、強調したい所だけ **太字**。式は x^2、∫、√ のような文字で書く。"""
+DAILY = """今日の朝のひとことを書いてください。3〜4 文。
+1. 昨日の勉強時間と結果を数字で 1 つ。昨日の記録がなければ責めずにそう書く
+2. 今週の目標まで、あと 1 日どのくらい必要か、または気づいたことを 1 つ
+3. 今日やることを 1 つ（問題の番号や単元がわかれば具体的に）
+あいさつは短く。前の日と同じ言い方・同じ話題をくり返さない。"""
+
+
+def load():
+    try: return json.loads((HOME / "chat.json").read_text(encoding="utf-8"))
+    except FileNotFoundError: return {"msgs": []}
+
+def store(c):
+    c["msgs"] = c["msgs"][-KEEP:]
+    t = HOME / "chat.json.tmp"; t.write_text(json.dumps(c, ensure_ascii=False), encoding="utf-8"); t.replace(HOME / "chat.json")
+
+def key(): return (HOME / "key").read_text().strip()
+
+def gh_file(path):
+    f = os.environ.get("STUDY_CHAT_DATA")            # テスト用: フォルダから読む
+    if f:
+        p = Path(f) / path; return p.read_text(encoding="utf-8") if p.exists() else None
+    r = subprocess.run(["gh", "api", f"repos/{REPO}/contents/{path}", "-H", "Accept: application/vnd.github.raw"], capture_output=True, text=True, encoding="utf-8", timeout=40, stdin=subprocess.DEVNULL)
+    if r.returncode == 0: return r.stdout
+    if "404" in r.stderr: return None
+    raise RuntimeError("GitHub から記録を読めませんでした")
+
+
+# ---------- 記録のまとめ（数字は Python で計算して渡す） ----------
+JST = D.timezone(D.timedelta(hours=9))
+WD = "月火水木金土日"
+def ts(ms): return D.datetime.fromtimestamp(ms / 1000, JST)
+def hm(ms):
+    m = int(max(0, ms) // 60000); return f"{m // 60}時間{m % 60}分" if m >= 60 else f"{m}分"
+def ms_(ms):
+    s = int(max(0, ms) // 1000); return f"{s // 60}分{s % 60:02d}秒"
+def dlab(d): return f"{d.month}/{d.day}({WD[d.weekday()]})"
+def pc(a, b): return f"{round(a / b * 100)}%" if b else "—"
+
+def books_q(b):
+    """アプリの probs() と同じ数え方: 小問に分けても 1 問。全部付いたら済み、× があれば ×、△ があれば △"""
+    st, secs = b.get("start") or 1, b.get("secs") or []
+    def name(n):
+        for s in secs:
+            if s["from"] <= n <= s["to"]: return (f"{s.get('lp') or ''}{s['ls'] + n - s['from']}" if s.get("ls") is not None else f"{b.get('prefix', '')}{n}"), s["name"]
+        return f"{b.get('prefix', '')}{n}", ""
+    for r in b["rounds"]:
+        out = []
+        for n in range(st, st + b.get("count", 0)):
+            base = f"{b.get('prefix', '')}{n}"; k = (b.get("parts") or {}).get(base, 1)
+            ids = [base] if k <= 1 else [f"{base}-{i}" for i in range(1, k + 1)]
+            its = [r["items"].get(i) or {} for i in ids]; ms = [i.get("m") for i in its]
+            nm, sec = name(n)
+            out.append({"n": nm, "sec": sec, "m": ("x" if "x" in ms else "t" if "t" in ms else "o") if all(ms) else None, "ms": ms, "t": sum(i.get("t") or 0 for i in its),
+                        "rt": sum(i.get("rt") or 0 for i in its), "at": max([i.get("at") or 0 for i in its]), "memo": " / ".join(x for x in ((b.get("memo") or {}).get(i) for i in ids) if x)})
+        yield r["name"], out
+
+def summary(d, now=None):
+    now = now or D.datetime.now(JST); today = now.date(); L = []
+    S = {s["id"]: s["name"] for s in d.get("subjects", [])}; B = {b["id"]: b for b in d.get("books", [])}
+    day, wk, mon, bk, bkw = Counter(), Counter(), Counter(), defaultdict(Counter), Counter()
+    ws = today - D.timedelta(today.weekday()); sub = Counter()
+    for l in d.get("log", []):
+        x = ts(l["d"]).date(); day[x] += l["ms"]; w = x - D.timedelta(x.weekday()); wk[w] += l["ms"]; mon[f"{x:%Y-%m}"] += l["ms"]
+        n = B[l["book"]]["name"] if l.get("book") in B else "教材なし"; bk[S.get(l.get("sub"), "?")][n] += l["ms"]
+        if w == ws: bkw[n] += l["ms"]
+        if (today - x).days < 28: sub[S.get(l.get("sub"), "?")] += l["ms"]
+    L.append(f"いま: {today:%Y年}{dlab(today)} {now:%H:%M}")
+    for e in d.get("exams", []): L.append(f"試験: {e['name']} {e['date']}（あと {(D.date.fromisoformat(e['date']) - today).days} 日）")
+    goal = next((g["min"] for g in reversed(d.get("weekGoals") or []) if g["from"] <= str(ws)), 0); left = 7 - today.weekday()
+    L.append(f"今週（月曜から）: {hm(wk[ws])}" + (f" / 目標 {hm(goal * 60000)}（{int(wk[ws] / (goal * 60000) * 100)}%）。残り {hm(goal * 60000 - wk[ws])}、今日を入れて {left} 日なので 1 日 {hm((goal * 60000 - wk[ws]) / left)}" if goal else ""))
+    sw = d.get("sw")
+    if sw: L.append(f"まだ「記録」を押していない計測: {hm(sw.get('acc', 0) + (now.timestamp() * 1000 - sw['run'] if sw.get('run') else 0))}（{'計測中' if sw.get('run') else '一時停止中'}。合計には入っていない）")
+    L.append("日ごと（新しい順、14 日）: " + "、".join(f"{dlab(x)} {hm(day[x])}" for x in (today - D.timedelta(i) for i in range(14))))
+    L.append("週ごと（月曜の日付、新しい順）: " + "、".join(f"{x.month}/{x.day}〜 {hm(wk[x])}" for x in (ws - D.timedelta(7 * i) for i in range(8))))
+    L.append("月ごと: " + "、".join(f"{k} {hm(v)}" for k, v in sorted(mon.items())[-12:]))
+    L.append("最近 28 日の科目: " + ("、".join(f"{k} {hm(v)}" for k, v in sub.most_common()) or "なし"))
+    L.append("今週の教材: " + ("、".join(f"{k} {hm(v)}" for k, v in bkw.most_common()) or "なし"))
+    L.append(f"これまでの合計 {hm(sum(day.values()))}。" + " ".join(f"[{s}] " + "、".join(f"{k} {hm(v)}" for k, v in c.most_common()) for s, c in bk.items()))
+    for b in B.values():
+        if b.get("noq"): continue
+        for rn, qs in books_q(b):
+            use = [q for q in qs if q["m"] or q["t"] or q["rt"] or any(q["ms"]) or q["memo"]]
+            if not use: continue
+            done = [q for q in qs if q["m"]]; c = Counter(q["m"] for q in done); tm = [q["t"] for q in done if q["t"]]; rd = [q for q in qs if q["rt"]]
+            L.append(f"\n教材「{b['name']}」{rn}: {len(done)}/{len(qs)} 問済み。○{c['o']} △{c['t']} ×{c['x']}（正答率 {pc(c['o'], len(done))}、○＋△ {pc(c['o'] + c['t'], len(done))}）。1 問の平均 {ms_(sum(tm) / len(tm)) if tm else '—'}"
+                     + (f"。締切 {b['target']}" if b.get("target") else "") + (f"。読み {len(rd)} 問、平均 {ms_(sum(q['rt'] for q in rd) / len(rd))}、読んでまだ解いていない {sum(not q['m'] for q in rd)} 問" if rd else ""))
+            for s in b.get("secs") or []:
+                g = [q for q in qs if q["sec"] == s["name"]]; e = [q for q in g if q["m"]]; k = Counter(q["m"] for q in e)
+                L.append(f"・単元「{s['name']}」{g[0]['n'] if g else ''}〜{g[-1]['n'] if g else ''}: {len(e)}/{len(g)} 問済み" + (f"、○{k['o']} △{k['t']} ×{k['x']}" if e else ""))
+            use.sort(key=lambda q: -q["at"])
+            for q in use[:120]:
+                L.append(f"  {q['n']}: {''.join(MARK.get(m, '・') for m in q['ms'])}" + (f" 解き {ms_(q['t'])}" if q["t"] else "") + (f" 読み {ms_(q['rt'])}" if q["rt"] else "") + (f" {dlab(ts(q['at']).date())}" if q["at"] else "") + (f" メモ「{q['memo'][:200]}」" if q["memo"] else ""))
+    return "\n".join(L)[:40000]
+
+
+# ---------- 返事を作る ----------
+def ask_claude(prompt):
+    (HOME / "work").mkdir(exist_ok=True)
+    cmd = json.loads(os.environ["STUDY_CHAT_CMD"]) if os.environ.get("STUDY_CHAT_CMD") else ["claude", "-p", "--model", MODEL, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence", "--output-format", "json", "--system-prompt", SYSTEM]
+    r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=180, cwd=HOME / "work")
+    try: j = json.loads(r.stdout)
+    except ValueError: j = {}
+    out = (j.get("result") or "").strip()
+    if r.returncode or j.get("is_error") or not out:
+        print("LLM_STATUS|ng|reason=" + (out or r.stderr or "空の返事")[:300].replace("\n", " "), flush=True); raise RuntimeError("Claude の返事がありませんでした")
+    print("LLM_STATUS|ok|", flush=True); return out[:6000]
+
+def answer(mid, daily):
+    """mid の発言（または朝のひとこと）への返事を作って足す。1 つずつ順番に"""
+    with WORK:
+        try:
+            data = json.loads(gh_file("data.json") or "{}"); prof = gh_file("profile.md") or ""
+            with LOCK: ms = load()["msgs"]
+            if not daily: ms = ms[:next(i for i, m in enumerate(ms) if m["id"] == mid) + 1]
+            talk = "\n".join(f"[{ts(m['at']):%m/%d %H:%M}] {'本人' if m['role'] == 'me' else 'あなた'}: {m['text'][:1500]}" for m in ms[-30:] if m["role"] != "err")
+            text = ask_claude(f"<本人について>\n{prof}\n</本人について>\n\n<記録>\n{summary(data)}\n</記録>\n\n<これまでの対話>\n{talk or '（まだない）'}\n</これまでの対話>\n\n" + (DAILY if daily else "対話の最後の、本人の発言に返事をしてください。返事の文だけを書いてください。"))
+            new = {"role": "ai", "text": text}
+        except Exception as e:
+            print("ERR", type(e).__name__, str(e)[:200], flush=True)
+            if daily: return False
+            new = {"role": "err", "text": "返事を作れませんでした。少し待って、もう一度送ってください"}
+        now = int(time.time() * 1000)
+        with LOCK:
+            c = load(); m = {"id": f"a{now}", "at": now, **new}
+            if daily: m["daily"] = 1
+            else:
+                for x in c["msgs"]:
+                    if x["id"] == mid: x.pop("wait", None)
+            c["msgs"].append(m); store(c)
+        return True
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def out(self, code, obj=None):
+        b = json.dumps(obj, ensure_ascii=False).encode() if obj is not None else b""
+        self.send_response(code)
+        for k, v in (("Access-Control-Allow-Origin", ORIGIN), ("Access-Control-Allow-Headers", "Authorization, Content-Type"), ("Access-Control-Allow-Methods", "GET, POST"), ("Access-Control-Max-Age", "600"), ("Vary", "Origin"), ("Cache-Control", "no-store"), ("Content-Type", "application/json; charset=utf-8"), ("Content-Length", str(len(b)))): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(b)
+    def ok(self):
+        a = self.headers.get("Authorization") or ""
+        if hmac.compare_digest(a.encode("utf-8", "replace"), ("Bearer " + key()).encode()): return True
+        time.sleep(.5); self.out(401, {"error": "合言葉がちがいます"}); return False
+    def do_OPTIONS(self): self.out(204)
+    def do_GET(self):
+        if self.path.split("?")[0] != BASE + "log": return self.out(404, {"error": "ありません"})
+        if not self.ok(): return
+        with LOCK: ms = load()["msgs"]
+        self.out(200, {"msgs": ms[-60:]})
+    def do_POST(self):
+        p = self.path.split("?")[0]
+        if p not in (BASE + "ask", BASE + "daily"): return self.out(404, {"error": "ありません"})
+        if not self.ok(): return
+        try: n = int(self.headers.get("Content-Length") or 0); assert 0 <= n <= 20000; j = json.loads(self.rfile.read(n) or b"{}"); assert isinstance(j, dict)
+        except Exception: return self.out(400, {"error": "送り方がおかしいです"})
+        now = int(time.time() * 1000)
+        if p.endswith("daily"):      # 今日の分がもうあれば作らない
+            with LOCK: done = any(m.get("daily") and ts(m["at"]).date() == ts(now).date() for m in load()["msgs"])
+            return self.out(200, {"done": True}) if done else self.out(200 if (r := answer(None, True)) else 500, {"done": r})
+        text, mid = str(j.get("text") or "").strip(), str(j.get("id") or "")
+        if not text or len(text) > MAX_TEXT or not re.fullmatch(r"[a-z0-9]{6,40}", mid): return self.out(400, {"error": f"文字は {MAX_TEXT} 字までです"})
+        with LOCK:
+            c = load()
+            if any(m["id"] == mid for m in c["msgs"]): return self.out(202, {"ok": True})      # 同じものが 2 回届いた
+            if sum(m["role"] == "me" and ts(m["at"]).date() == ts(now).date() for m in c["msgs"]) >= MAX_DAY: return self.out(429, {"error": "今日はたくさん話したので、続きは明日にしてください"})
+            c["msgs"].append({"id": mid, "at": now, "role": "me", "text": text, "wait": 1}); store(c)
+        threading.Thread(target=answer, args=(mid, False), daemon=True).start()
+        self.out(202, {"ok": True})
+
+
+def push():
+    t = (HOME / "chat.json").read_text(encoding="utf-8") if (HOME / "chat.json").exists() else ""; f = HOME / "pushed.json"
+    if not t or '"wait"' in t or (f.exists() and f.read_text(encoding="utf-8") == t): return
+    r = subprocess.run(["gh", "api", f"repos/{REPO}/contents/chat.json", "--jq", ".sha"], capture_output=True, text=True, timeout=40, stdin=subprocess.DEVNULL)
+    if r.returncode and "404" not in r.stderr: sys.exit("study-data を読めません")
+    body = {"message": "対話を保存", "content": base64.b64encode(t.encode()).decode(), **({"sha": r.stdout.strip()} if r.returncode == 0 else {})}
+    r = subprocess.run(["gh", "api", "-X", "PUT", f"repos/{REPO}/contents/chat.json", "--input", "-"], input=json.dumps(body), capture_output=True, text=True, timeout=40)
+    if r.returncode: sys.exit("study-data に保存できません: " + r.stderr[:200])
+    f.write_text(t, encoding="utf-8")
+
+def main():
+    os.umask(0o077); a = sys.argv[1:]
+    if a == ["push"]: return push()
+    if a == ["daily"]:
+        q = urllib.request.Request(f"http://127.0.0.1:{PORT}{BASE}daily", data=b"{}", headers={"Authorization": "Bearer " + key()})
+        return print(D.datetime.now(JST).strftime("%m/%d %H:%M"), urllib.request.urlopen(q, timeout=400).read().decode())
+    c = load()      # 動いている途中で止まった分は、待ちのまま残さない
+    for m in [m for m in c["msgs"] if m.pop("wait", None)]: c["msgs"].insert(c["msgs"].index(m) + 1, {"id": "e" + m["id"], "at": m["at"] + 1, "role": "err", "text": "途中で止まりました。もう一度送ってください"})
+    if c["msgs"]: store(c)
+    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
+
+if __name__ == "__main__": main()

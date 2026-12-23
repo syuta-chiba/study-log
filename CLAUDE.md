@@ -75,6 +75,15 @@
 - アプリを閉じるとき（visibilitychange → hidden）は、読み込みをせずにすぐ PUT します（`flush`）。
 - トークン（fine-grained PAT。study-data だけ、Contents read/write）は `study-sync-v1` に入れます。db やリポジトリには入れません。
 
+## 対話（Chat、2026-12-23）
+
+- アプリの中で、記録を見た Claude と話せます（本人専用）。画面は `app.js` の `Chat`（ホームのいちばん上の `Chat.card()`、`#chat`、設定の「Claude との対話」）。サーバーは VPS で動く `chat/server.py`（127.0.0.1:8793、外へは Caddy の `/study-chat/*`）で、`claude -p` を道具なしで呼びます（サブスク枠）。
+- サーバーは記録（study-data の `data.json`）を**読むだけ**です。数字は `summary()` が Python で計算して渡します。**アプリの数え方（`probs()` など）を変えたら `books_q()` も合わせること。**
+- 流れ: 送る → 先に `Sync.sync()` で今の記録を保存 → `POST ask`（すぐ 202）→ `GET log` を 2.5 秒ごとに見て返事を待つ。朝のひとことは cron が毎朝 7 時に `server.py daily`。やり取りは `server.py push`（10 分ごと、変わったときだけ）で study-data の `chat.json` に写します。
+- 合言葉とつなぐ先は、QR（`STUDYCHAT1 URL 合言葉`、`useQrText()`）で iPhone に渡し、`study-chat-v1` に入れます。db・リポジトリには入れません。VPS では `~/.study-chat/`（`key`、`chat.json`）。
+- 本人の目標や印の付け方は study-data の `profile.md`（非公開）に書きます。変わったら直してください。**このリポジトリは公開なので、個人のことを書かないこと。**
+- `chat/` を直したら、VPS で `git pull` してから `pkill -u syuta -f chat/server.py; setsid sh ~/study-log/chat/run.sh &` で入れ直します。ログは `~/log/study-chat.out`（`LLM_STATUS|ng|` が失敗）。
+
 ## グラフ
 
 - 記録タブの棒グラフは Studyplus の「学習推移」と同じ形です（2026-12-23 本人の希望）: 日・週・月の切りかえ、7 本ずつ、‹ › で前の期間、棒の上に時間（`chartSection()` / `chartBars()` / `chartSvg()`）。科目ごとに積み上げ、棒を押すと教材ごとの時間を出します。科目の色は、科目を登録した順に固定の色を割り当てます（`slot`）。並び替えで色は変わりません。
@@ -84,7 +93,7 @@
 ## 確かめ方
 
 - `python tests/e2e.py` を実行します。リポジトリを配信して、Chromium で、引き継ぎ、科目・教材、計測、小問、科目タイマー、手入力、グラフ、GitHub 保存（模擬）、2 台の間で記録が行き来すること、履歴を消した端末、空の端末を確かめます。
-- 機能ごとのテスト（同時に走らせてよい）: `tests/e2e_booktime.py`（教材ごとの時間）、`tests/e2e_loglist.py`（1件ずつの記録）、`tests/e2e_booksearch.py`（本の検索。本の API も模擬）、`tests/e2e_session.py`（記録の入力。スタプラと同じ流れ）、`tests/e2e_together.py`（機能をまたぐ動き）、`tests/e2e_read.py`（読みの時間）。
+- 機能ごとのテスト（同時に走らせてよい）: `tests/e2e_booktime.py`（教材ごとの時間）、`tests/e2e_loglist.py`（1件ずつの記録）、`tests/e2e_booksearch.py`（本の検索。本の API も模擬）、`tests/e2e_session.py`（記録の入力。スタプラと同じ流れ）、`tests/e2e_together.py`（機能をまたぐ動き）、`tests/e2e_read.py`（読みの時間）、`tests/e2e_chat.py`（対話。にせの Claude で本物のサーバーを動かす）。
 - **本物の GitHub やトークンでは試さないこと。** テストでは `page.route` で api.github.com を模擬します。
 - 画面を変えたら `--shots` で /tmp に画像を出し、見て確かめます（幅 390px＝iPhone）。
 

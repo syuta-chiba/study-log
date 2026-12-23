@@ -1,0 +1,61 @@
+"""対話のテスト。本物のサーバーを、にせの Claude と、にせの記録で動かす。外部には一切つながない:  python tests/e2e_chat.py"""
+import functools, http.server, json, os, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+ROOT = Path(__file__).resolve().parent.parent
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(ROOT))); threading.Thread(target=srv.serve_forever, daemon=True).start()
+URL = f"http://127.0.0.1:{srv.server_address[1]}/"
+with socket.socket() as s: s.bind(("127.0.0.1", 0)); PORT = s.getsockname()[1]
+T = Path(tempfile.mkdtemp()); KEY = "k" * 30; now = int(time.time() * 1000); (T / "key").write_text(KEY)
+DATA = {"v": 2, "subjects": [{"id": "m", "name": "数学", "slot": 0}], "exams": [], "weekGoals": [{"from": "2020-01-06", "min": 600}], "log": [{"d": now - 1000, "ms": 5400000, "sub": "m", "book": "b"}],
+        "books": [{"id": "b", "subjectId": "m", "name": "本", "count": 3, "prefix": "q", "parts": {"q2": 2}, "cur": 0, "memo": {"q1": "符号ミス"}, "rounds": [{"name": "1周目", "items": {"q1": {"t": 60000, "m": "t", "at": now}, "q2-1": {"t": 1, "m": "o", "rt": 90000}}}]}]}
+(T / "data.json").write_text(json.dumps(DATA), encoding="utf-8"); (T / "profile.md").write_text("目標は合格", encoding="utf-8")
+fake = T / "fake.py"; fake.write_text("import sys,json,time,pathlib\nsys.stdin.reconfigure(encoding='utf-8'); p=sys.stdin.read(); pathlib.Path(sys.argv[1]).write_text(p,encoding='utf-8'); time.sleep(.6)\n"
+    "if '本人: BOOM\\n</これ' in p: sys.exit(1)\nprint(json.dumps({'result':'朝です。**q1** から' if '朝のひとことを書いて' in p else '返事です <b>x</b>\\n**太字**'}))", encoding="utf-8")
+env = dict(os.environ, STUDY_CHAT_HOME=str(T), STUDY_CHAT_PORT=str(PORT), STUDY_CHAT_ORIGIN=URL[:-1], STUDY_CHAT_DATA=str(T), STUDY_CHAT_CMD=json.dumps([sys.executable, str(fake), str(T / "prompt.txt")]), PYTHONUTF8="1")
+run = lambda: subprocess.Popen([sys.executable, str(ROOT / "chat/server.py")], env=env, stdout=subprocess.DEVNULL)
+API = f"http://127.0.0.1:{PORT}/study-chat/"
+def call(path, body=None, key=KEY):
+    try:
+        r = urllib.request.urlopen(urllib.request.Request(API + path, data=json.dumps(body).encode() if body is not None else None, headers={"Authorization": "Bearer " + key}), timeout=10); return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e: return e.code, {}
+def up():
+    for _ in range(60):
+        try: return call("log")
+        except OSError: time.sleep(.1)
+    raise SystemExit("サーバーが動きません")
+sp = run()
+try:
+    assert up() == (200, {"msgs": []})
+    # 合言葉・送り方
+    assert call("log", key="wrong")[0] == 401 and call("ask", {"id": "abcdef1", "text": "x"}, key="")[0] == 401 and call("nai")[0] == 404
+    assert call("ask", {"id": "abcdef1", "text": ""})[0] == 400 and call("ask", {"id": "../../x", "text": "x"})[0] == 400 and call("ask", {"id": "abcdef1", "text": "x" * 2001})[0] == 400
+    # 朝のひとことは 1 日 1 回。記録のまとめが渡っている
+    assert call("daily", {})[1]["done"] and call("daily", {})[1]["done"] and len(call("log")[1]["msgs"]) == 1
+    pr = (T / "prompt.txt").read_text(encoding="utf-8"); assert all(x in pr for x in ("目標は合格", "1時間30分 / 目標 10時間0分（15%）", "1/3 問済み。○0 △1 ×0", "q2: ○・", "読み 1分30秒", "符号ミス")), pr
+    with sync_playwright() as pw:
+        br = pw.chromium.launch(); c = br.new_context(viewport={"width": 390, "height": 844}, service_workers="block"); c.set_default_timeout(6000)
+        c.route("**/*", lambda r: r.continue_() if r.request.url.startswith((URL, API)) else r.abort())
+        p = c.new_page(); errs = []; p.on("pageerror", lambda e: errs.append(str(e))); p.on("dialog", lambda d: d.accept()); p.goto(URL + "index.html"); ev = p.evaluate
+        assert p.locator(".chatcard").count() == 0            # つなぐまでホームに出ない
+        assert ev("useQrText('STUDYCHAT1 http://a.example/x/ " + KEY + "')") is False and ev("useQrText('STUDYCHAT1 https://a.example/study-chat/ " + KEY + "')") is True
+        ev("([u,k])=>{ Chat.cfg={url:u,key:k,msgs:[]}; Chat.store(); Chat.open=false; Chat.draw(); }", [API, KEY]); p.reload()
+        p.wait_for_function("document.querySelector('.chatcard .tx b')?.textContent==='q1'")
+        p.click(".chatcard .btn"); p.fill("#chatIn", "いつ終わる？"); p.click("#chatSend"); assert p.is_disabled("#chatSend") and "考えています" in p.inner_text("#chatList")
+        p.wait_for_function("document.querySelectorAll('.cm.ai').length===2 && !document.querySelector('#chatSend').disabled")
+        assert p.locator(".cm.ai .tx b").count() == 2 and "<b>x</b>" in p.inner_text("#chatList") and "いつ終わる？" in (T / "prompt.txt").read_text(encoding="utf-8")      # HTML は文字のまま
+        # Claude が失敗したとき
+        p.fill("#chatIn", "BOOM"); p.click("#chatSend"); p.wait_for_function("!!document.querySelector('.cm.err')"); assert not p.is_disabled("#chatSend")
+        p.click('.chatq .btn >> nth=0'); p.wait_for_function("document.querySelectorAll('.cm.ai').length===3 && !document.querySelector('#chatSend').disabled")
+        # 記録には触らない。合言葉は記録に入らない
+        assert ev("!JSON.stringify(db).includes('study-chat') && !JSON.stringify(db).includes(Chat.cfg.key)") and json.loads((T / "data.json").read_text(encoding="utf-8")) == DATA
+        # 同じものが 2 回届いても 1 回だけ
+        n = len(call("log")[1]["msgs"]); assert call("ask", {"id": "same123", "text": "a"})[0] == 202 and call("ask", {"id": "same123", "text": "a"})[0] == 202; time.sleep(1.5); assert len(call("log")[1]["msgs"]) == n + 2
+        # 返事の途中でサーバーが止まっても、待ちのまま残らない
+        call("ask", {"id": "stop123", "text": "b"}); sp.kill(); sp.wait(); p.fill("#chatIn", "とどかない"); p.click("#chatSend"); p.wait_for_function("document.querySelector('#chatList .late')"); assert p.input_value("#chatIn") == "とどかない"
+        sp = run(); ms = up()[1]["msgs"]; assert ms[-1]["role"] == "err" and not any(m.get("wait") for m in ms)
+        p.click('[data-act="closeChat"]'); assert not errs, errs; br.close()
+finally: sp.kill()
+srv.shutdown(); print("chat ok")

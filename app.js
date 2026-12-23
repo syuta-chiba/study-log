@@ -285,7 +285,7 @@ function homeRecs(){
 }
 function renderHome(){
   const t = today(), m = studyByDay();
-  let h = '<h1 class="ttl">勉強管理</h1>';
+  let h = '<h1 class="ttl">勉強管理</h1>' + Chat.card();
   // 試験までの日数
   const ex = db.exams.filter(e => daysBetween(t, e.date) >= 0).sort((a, b) => a.date < b.date ? -1 : 1);
   h += '<h2>試験まで</h2>';
@@ -760,6 +760,7 @@ function renderSet(){
     ※ トークンはパスワードと同じです。人に見せないでください。履歴を消すとトークンも消えるので、iPhone のパスワードアプリかメモに控えておくと、すぐ戻せます
   </div></details>`;
   h += '</div>';
+  h += Chat.setHtml();
   h += `<h2>ファイルに保存</h2><div class="note">${db.backupAt ? '最後に保存した日時: ' + dt(db.backupAt) : 'まだファイルに保存していません'}
     <div style="display:flex; gap:8px; margin-top:10px"><button class="btn" style="flex:1" data-act="fileSave">ファイルに保存</button><button class="btn" style="flex:1" data-act="fileLoad">ファイルから戻す</button></div></div>`;
   h += `<div class="hint" style="text-align:center; margin-top:16px">版 ${esc(BUILD || '不明')}</div>`;
@@ -1346,6 +1347,8 @@ async function qrScan(){
 }
 // QR の中身「STUDYTOKEN1 リポジトリ トークン」を受け取って保存をはじめる
 function useQrText(text){
+  const k = /^STUDYCHAT1 (https:\/\/[\w.-]+\/[\w\/-]+\/) ([\w-]{20,})$/.exec(String(text).trim());
+  if(k){ Chat.cfg = {url:k[1], key:k[2], msgs:[]}; Chat.store(); toast('対話につなぎました'); setTimeout(() => ACT.openChat(), 0); return true; }
   const m = /^STUDYTOKEN1 ([\w.-]+\/[\w.-]+) ((?:github_pat_|ghp_)\w+)$/.exec(String(text).trim());
   if(!m) return false;
   Object.assign(Sync.cfg, {repo:m[1], token:m[2], sha:null, last:null, err:null}); Sync.store();
@@ -1487,9 +1490,64 @@ const Sync = {
   flush(){ if(!this.cfg.token || !this.timer) return; clearTimeout(this.timer); this.timer = null;
     const body = JSON.stringify(db); this.push(this.cfg.sha, body.length < 45000).catch(() => {}); },
 };
+/* ---------- 対話（VPS の chat/server.py が、記録を読んで Claude に答えてもらう。つなぐ先と合言葉は QR で受け取る） ---------- */
+const CHAT_KEY = 'study-chat-v1';    // {url, key, msgs}。合言葉なので db やファイルには入れない
+const Chat = {
+  cfg: (() => { try{ return JSON.parse(localStorage.getItem(CHAT_KEY)) || {}; }catch(e){ return {}; } })(), open:false, sending:null, err:'', timer:null, sig:'',
+  store(){ localStorage.setItem(CHAT_KEY, JSON.stringify(this.cfg)); },
+  get on(){ return !!(this.cfg.url && this.cfg.key); },
+  msgs(){ return this.cfg.msgs || []; },
+  async req(path, body){
+    const r = await fetch(this.cfg.url + path, {method:body ? 'POST' : 'GET', cache:'no-store', headers:Object.assign({Authorization:'Bearer ' + this.cfg.key}, body ? {'Content-Type':'application/json'} : {}), body:body ? JSON.stringify(body) : undefined});
+    let j = {}; try{ j = await r.json(); }catch(e){}
+    if(!r.ok) throw Object.assign(new Error(r.status === 401 ? '合言葉がちがいます。設定から QR をもう一度読んでください' : j.error || 'つながりませんでした'), {status:r.status}); return j;
+  },
+  text(s){ return esc(s).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>'); },
+  when(at){ const k = dayKey(at); return (k === today() ? '今日' : dayLabel(k)) + ' ' + hhmm(at); },
+  async load(){
+    if(!this.on) return; clearTimeout(this.timer);
+    try{ this.cfg.msgs = (await this.req('log')).msgs || []; this.err = ''; this.store(); }
+    catch(e){ this.err = e.status ? e.message : '対話のサーバーにつながりません（計測と記録は使えます）'; }
+    this.draw(); if(tab === 'home' && !$('#form').classList.contains('show')) renderHome();
+    if(this.msgs().some(m => m.wait) && document.visibilityState === 'visible') this.timer = setTimeout(() => this.load(), this.err ? 8000 : 2500);
+  },
+  async send(text){
+    if(this.sending) return; const m = {id:Date.now().toString(36) + Math.random().toString(36).slice(2, 10), role:'me', text, at:Date.now()};
+    this.sending = m; this.err = ''; $('#chatIn').value = ''; this.draw(true);
+    try{ if(Sync.cfg.token) await Promise.race([Sync.sync(), new Promise(ok => setTimeout(ok, 6000))]);     // 今の記録を見て答えてもらうため、先に保存する
+      await this.req('ask', {id:m.id, text}); this.sending = null; await this.load(); }
+    catch(e){ this.sending = null; this.err = e.status ? e.message : '送れませんでした（電波を確認して、もう一度送ってください）'; if(!$('#chatIn').value) $('#chatIn').value = text; this.draw(); }
+  },
+  draw(bottom){
+    $('#chat').classList.toggle('show', this.open); if(!this.open) return;
+    const ms = this.msgs().slice(), box = $('#chatList'); if(this.sending) ms.push({...this.sending, wait:1});
+    const wait = ms.some(m => m.wait), sig = JSON.stringify([ms, this.err]); $('#chatSend').disabled = wait; if(sig === this.sig && !bottom) return; this.sig = sig;
+    const near = bottom || box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+    box.innerHTML = (ms.length ? ms.map(m => `<div class="cm ${m.role}">${m.daily ? '<div class="hint">朝のひとこと</div>' : ''}<div class="tx">${this.text(m.text)}</div><div class="hint">${this.when(m.at)}</div></div>`).join('') : '<div class="note">記録を見ながら答えます。たとえば「今日は何をやればいい？」と聞いてみてください</div>')
+      + (wait ? '<div class="cm ai"><div class="tx hint">記録を見て考えています…</div></div>' : '') + (this.err ? `<div class="hint late" style="margin:8px 4px">! ${esc(this.err)}</div>` : '');
+    if(near) box.scrollTop = box.scrollHeight;
+  },
+  // ホームのいちばん上: いちばん新しい Claude の言葉
+  card(){
+    if(!this.on) return ''; const m = this.msgs().filter(x => x.role === 'ai').pop();
+    return `<div class="note chatcard" data-act="openChat"><div class="hint">Claude${m ? ' ・ ' + this.when(m.at) : ''}</div><div class="tx">${m ? this.text(m.text) : '記録を見ながら、相談や分析ができます'}</div><button class="btn wide" data-act="openChat">話す・質問する</button></div>`;
+  },
+  setHtml(){
+    return '<h2>Claude との対話</h2><div class="note">' + (this.on ? 'つながっています。記録を読んで答えます（記録は書きかえません）<button class="btn wide" data-act="openChat">対話を開く</button><button class="btn wide" data-act="chatOff">この端末のつながりを消す</button>' : 'つなぐと、記録を見ながら相談や分析ができます')
+      + `<button class="btn wide${this.on ? '' : ' primary'}" data-act="qrScan">📷 QR コードでつなぐ</button></div>`;
+  },
+};
+Object.assign(ACT, {
+  openChat(){ if(!Chat.on) return; Chat.open = true; swOpen = false; renderAll(); Chat.draw(true); Chat.load(); },
+  closeChat(){ Chat.open = false; $('#chatIn').blur(); Chat.draw(); renderAll(); },
+  chatSend(){ const v = $('#chatIn').value.trim(); if(!v || $('#chatSend').disabled) return; if(v.length > 2000) return toast('2000 字までにしてください'); Chat.send(v); },
+  chatAsk(d){ if(!$('#chatSend').disabled) Chat.send(d.t); },
+  chatOff(){ if(!confirm('この端末から、対話のつながりを消します。やり取りはサーバーに残ります。よろしいですか？')) return; Chat.cfg = {}; localStorage.removeItem(CHAT_KEY); renderAll(); },
+});
+
 document.addEventListener('visibilitychange', () => {
   if(document.visibilityState === 'hidden') Sync.flush();
-  else { Sync.sync(); renderAll(); }
+  else { Sync.sync(); renderAll(); Chat.load(); }
 });
 window.addEventListener('online', () => Sync.sync());
 
@@ -1506,5 +1564,6 @@ document.addEventListener('visibilitychange', () => { if(document.visibilityStat
 
 renderAll();
 Sync.sync();
+Chat.load();
 if('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(r => r.update()).catch(() => {});
 checkUpdate();
