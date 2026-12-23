@@ -34,7 +34,7 @@ try:
     assert call("ask", {"id": "abcdef1", "text": ""})[0] == 400 and call("ask", {"id": "../../x", "text": "x"})[0] == 400 and call("ask", {"id": "abcdef1", "text": "x" * 2001})[0] == 400
     # 朝のひとことは 1 日 1 回。記録のまとめが渡っている
     assert call("daily", {})[1]["done"] and call("daily", {})[1]["done"] and len(call("log")[1]["msgs"]) == 1
-    pr = (T / "prompt.txt").read_text(encoding="utf-8"); assert all(x in pr for x in ("目標は合格", "1時間30分 / 目標 10時間0分（15%）", "1/3 問済み。○0 △1 ×0", "q2: ○・", "読み 1分30秒", "符号ミス")), pr
+    pr = (T / "prompt.txt").read_text(encoding="utf-8"); assert all(x in pr for x in ("目標は合格", "1時間30分 / 目標 10時間0分（15%）", "1/3 問済み。○0 △1 ×0", "q2: ○・", "読み 1分30秒", "符号ミス", "1 問（○0 △1 ×0）", "次のまだの問題 q2", "いちばん長かった日")), pr
     with sync_playwright() as pw:
         br = pw.chromium.launch(); c = br.new_context(viewport={"width": 390, "height": 844}, service_workers="block"); c.set_default_timeout(6000)
         c.route("**/*", lambda r: r.continue_() if r.request.url.startswith((URL, API)) else r.abort())

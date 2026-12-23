@@ -19,7 +19,7 @@ MARK = {"o": "○", "x": "×", "t": "△"}
 
 SYSTEM = """あなたは、受験勉強をしている人の学習コーチです。勉強管理アプリの中の小さな対話画面で話します。
 - やさしい日本語で、短く具体的に答える。ふつうは 2〜6 文。くわしく聞かれたときだけ長くする。
-- 渡された「記録」の数字だけを根拠にする。記録にないことは「記録からはわかりません」と言い、数字を作らない。計算済みの数字があればそれを使う。
+- 渡された「記録」の数字だけを根拠にする。記録にないことは「記録からはわかりません」と言い、数字を作らない。計算済みの数字があればそれを使う。「昨日」「今日」の話は、その日の行の数字だけを使い、全体の数字と混ぜない。
 - 数が少ないとき（目安: 10 問未満）は、まだ参考だと一言そえる。
 - むやみにほめない。よくない所もはっきり、責めない言い方で伝える。最後は次にやることを 1 つに絞る。
 - 記録を直す・消す、アプリの機能を変えることはできない。頼まれたら、できないと伝える。
@@ -98,6 +98,7 @@ def summary(d, now=None):
     sw = d.get("sw")
     if sw: L.append(f"まだ「記録」を押していない計測: {hm(sw.get('acc', 0) + (now.timestamp() * 1000 - sw['run'] if sw.get('run') else 0))}（{'計測中' if sw.get('run') else '一時停止中'}。合計には入っていない）")
     L.append("日ごと（新しい順、14 日）: " + "、".join(f"{dlab(x)} {hm(day[x])}" for x in (today - D.timedelta(i) for i in range(14))))
+    if day: mx = max(day, key=day.get); L.append(f"全部の期間でいちばん長かった日: {mx.year}/{dlab(mx)} {hm(day[mx])}。いちばん長かった週: {max(wk, key=wk.get)} からの週 {hm(max(wk.values()))}（上の 14 日・下の 8 週は、最近の分だけ）")
     L.append("週ごと（月曜の日付、新しい順）: " + "、".join(f"{x.month}/{x.day}〜 {hm(wk[x])}" for x in (ws - D.timedelta(7 * i) for i in range(8))))
     L.append("月ごと: " + "、".join(f"{k} {hm(v)}" for k, v in sorted(mon.items())[-12:]))
     L.append("最近 28 日の科目: " + ("、".join(f"{k} {hm(v)}" for k, v in sub.most_common()) or "なし"))
@@ -111,6 +112,13 @@ def summary(d, now=None):
             done = [q for q in qs if q["m"]]; c = Counter(q["m"] for q in done); tm = [q["t"] for q in done if q["t"]]; rd = [q for q in qs if q["rt"]]
             L.append(f"\n教材「{b['name']}」{rn}: {len(done)}/{len(qs)} 問済み。○{c['o']} △{c['t']} ×{c['x']}（正答率 {pc(c['o'], len(done))}、○＋△ {pc(c['o'] + c['t'], len(done))}）。1 問の平均 {ms_(sum(tm) / len(tm)) if tm else '—'}"
                      + (f"。締切 {b['target']}" if b.get("target") else "") + (f"。読み {len(rd)} 問、平均 {ms_(sum(q['rt'] for q in rd) / len(rd))}、読んでまだ解いていない {sum(not q['m'] for q in rd)} 問" if rd else ""))
+            by = defaultdict(Counter)
+            for q in done:
+                if q["at"]: by[ts(q["at"]).date()][q["m"]] += 1
+            if by: L.append("・印を付けた日ごとの問題数: " + "、".join(f"{'今日' if x == today else '昨日' if (today - x).days == 1 else ''}{dlab(x)} {sum(k.values())} 問（○{k['o']} △{k['t']} ×{k['x']}）" for x, k in sorted(by.items(), reverse=True)[:14]))
+            if done and any(q["at"] for q in done):
+                la = max(done, key=lambda q: q["at"]); nx = next((q for q in qs[qs.index(la) + 1:] + qs if not q["m"]), None)
+                L.append(f"・最後に印を付けた問題 {la['n']}（済み）" + (f"、次のまだの問題 {nx['n']}" if nx else "、全問済み"))
             for s in b.get("secs") or []:
                 g = [q for q in qs if q["sec"] == s["name"]]; e = [q for q in g if q["m"]]; k = Counter(q["m"] for q in e)
                 L.append(f"・単元「{s['name']}」{g[0]['n'] if g else ''}〜{g[-1]['n'] if g else ''}: {len(e)}/{len(g)} 問済み" + (f"、○{k['o']} △{k['t']} ×{k['x']}" if e else ""))
