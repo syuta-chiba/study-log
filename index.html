@@ -188,7 +188,7 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 .chart text.dl{fill:var(--fg); font-weight:600}
 .cseg{display:flex; border-radius:9px; overflow:hidden; background:var(--bg)}
 .cseg button{flex:1; min-height:36px; border:0; background:none; color:var(--sub); font-size:14px; font-weight:600}
-#dMode{margin-top:14px; background:var(--line)} #dMode button{min-height:40px} .rdhint{display:none; text-align:center; margin-top:12px} .reading .rdhint{display:block} .reading .dmarks,.reading .parts,.reading .dsplit{display:none}
+#dMode{margin:10px 0 4px; background:var(--line)} #dMode button{min-height:40px} .rdhint{display:none; text-align:center; margin-top:12px} .reading .rdhint{display:block} .reading .dmarks,.reading .parts,.reading .dsplit{display:none}
 .tile .memo.rd{white-space:nowrap; font-variant-numeric:tabular-nums} .tile .memo.rd.on{color:var(--run); border-color:var(--run)} #bTotal{white-space:pre-line}
 .cseg button.on{background:#6b6b70; color:#fff}
 .cnav{display:flex; align-items:center; justify-content:space-between; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; margin:4px 0 2px}
@@ -333,11 +333,11 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
   </div>
   <div class="dsub" id="dSub"></div>
   <div class="dtitle" id="dTitle"></div>
+  <div class="cseg" id="dMode"><button data-act="qMode" data-k="solve">解く</button><button data-act="qMode" data-k="read">読む</button></div>
   <div class="dsum" id="dSum" hidden></div>
   <div class="dwhen" id="dWhen"></div>
   <div class="parts" id="dParts"></div>
   <button class="btn dsplit" data-act="split" id="dSplit"></button>
-  <div class="cseg" id="dMode"><button data-act="qMode" data-k="solve">解く</button><button data-act="qMode" data-k="read">読む</button></div>
   <div class="watchrow"><div class="watch" id="watch" data-act="editTime">0:00</div><button class="stopall" data-act="stopAll" id="stopAll" aria-label="問題と教材の時計を両方止める"><i></i>両方</button></div>
   <div class="hint" style="text-align:center">時間をタップすると手で直せます</div>
   <div class="ctrl">
@@ -393,6 +393,6 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 <div class="toast" id="toast"></div>
 <input type="file" id="bkFile" accept=".json,application/json" style="display:none">
 
-<script src="app.js?v=20261225091756" id="appjs"></script>
+<script src="app.js?v=20261225122329" id="appjs"></script>
 </body>
 </html>

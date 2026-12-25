@@ -48,6 +48,8 @@ with sync_playwright() as pw:
     ev("()=>{ ACT.openQ({q:'q3'}); ACT.toggleQ(); }"); p.reload(); assert ev("openQ==='q3' && db.running.q==='q3'") and p.is_visible('#watch')
     # 小問のある問題で画面が縦にあふれても、「解く / 読む」はつぶれない（iPhone で見えなくなっていた）
     p.set_viewport_size({"width": 390, "height": 600}); ev("ACT.openQ({q:'q2-1'})"); assert p.locator('#dMode').bounding_box()['height'] >= 36
+    # 解く / 読むを切りかえても、ボタンの位置は動かない（続けて押せるように）
+    y = lambda: p.locator('#dMode').bounding_box()['y']; y0 = y(); p.click('#dMode [data-k="read"]'); y1 = y(); p.click('#dMode [data-k="solve"]'); assert y0 == y1 == y(), (y0, y1, y())
     assert not errs, errs
     br.close()
 srv.shutdown(); print("read ok")
