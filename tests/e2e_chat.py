@@ -12,10 +12,24 @@ T = Path(tempfile.mkdtemp()); KEY = "k" * 30; now = int(time.time() * 1000); (T 
 DATA = {"v": 2, "subjects": [{"id": "m", "name": "数学", "slot": 0}], "exams": [], "weekGoals": [{"from": "2020-01-06", "min": 600}], "log": [{"d": now - 1000, "ms": 5400000, "sub": "m", "book": "b"}],
         "books": [{"id": "b", "subjectId": "m", "name": "本", "count": 3, "prefix": "q", "parts": {"q2": 2}, "cur": 0, "memo": {"q1": "符号ミス"}, "rounds": [{"name": "1周目", "items": {"q1": {"t": 60000, "m": "t", "at": now}, "q2-1": {"t": 1, "m": "o", "rt": 90000}}}]}]}
 (T / "data.json").write_text(json.dumps(DATA), encoding="utf-8"); (T / "profile.md").write_text("目標は合格", encoding="utf-8")
-fake = T / "fake.py"; fake.write_text("import sys,json,time,pathlib\nsys.stdin.reconfigure(encoding='utf-8'); p=sys.stdin.read(); pathlib.Path(sys.argv[1]+('.memo' if '今の覚え書き' in p else '')).write_text(p,encoding='utf-8'); time.sleep(.6)\n"
-    "if '今の覚え書き' in p:\n  bad='BADMEMO' in p; print(json.dumps({'result':'こわれた' if bad else '【覚えておくこと】\\n・'+('夜型' if '夜型' in p else '-')+'\\n【これまでの流れ】\\n・x'})); sys.exit()\n"
-    "if '本人: BOOM\\n</これ' in p: sys.exit(1)\nprint(json.dumps({'result':'朝です。**q1** から' if '朝のひとことを書いて' in p else '返事です <b>x</b>\\n**太字**'}))", encoding="utf-8")
-env = dict(os.environ, STUDY_CHAT_HOME=str(T), STUDY_CHAT_PORT=str(PORT), STUDY_CHAT_ORIGIN=URL[:-1], STUDY_CHAT_DATA=str(T), STUDY_CHAT_NOTE="12", STUDY_CHAT_CMD=json.dumps([sys.executable, str(fake), str(T / "prompt.txt")]), PYTHONUTF8="1")
+# にせの Claude: --session-id で会話を作り、--resume で続ける（会話は sess/ に、渡されたものを全部ためる）。会話がなければ失敗する
+(T / "sess").mkdir()
+fake = T / "fake.py"; fake.write_text("""import sys,json,time,pathlib
+sys.stdin.reconfigure(encoding='utf-8'); p=sys.stdin.read(); a=sys.argv; time.sleep(.6)
+pathlib.Path(a[1]+('.memo' if '今の覚え書き' in p and 'ここで閉じて' not in p else '')).write_text(p,encoding='utf-8'); pathlib.Path(a[1]+'.args').write_text(json.dumps(a[2:]))
+sf=None
+if '--resume' in a:
+  sf=pathlib.Path(a[2]).parent/'sess'/a[a.index('--resume')+1]
+  if not sf.exists(): sys.exit(1)
+if '--session-id' in a: sf=pathlib.Path(a[2]).parent/'sess'/a[a.index('--session-id')+1]
+if sf: sf.write_text((sf.read_text(encoding='utf-8') if sf.exists() else '')+p+'\\n----\\n',encoding='utf-8')
+u={'usage':{'input_tokens':len(sf.read_text(encoding='utf-8')) if sf else 1}}
+if '今の覚え書き' in p:
+  if 'ここで閉じて' in p: print(json.dumps({'result':'【覚えておくこと】\\n・引き継ぎ '+('夜型' if '夜型' in sf.read_text(encoding='utf-8') else '-')+'\\n【これまでの流れ】\\n・x',**u})); sys.exit()
+  bad='BADMEMO' in p; print(json.dumps({'result':'こわれた' if bad else '【覚えておくこと】\\n・'+('夜型' if '夜型' in p else '-')+'\\n【これまでの流れ】\\n・x'})); sys.exit()
+if p.rstrip().endswith('本人: BOOM'): sys.exit(1)
+print(json.dumps({'result':'朝です。**q1** から' if '朝のひとことを書いて' in p else '返事です <b>x</b>\\n**太字**',**u}))""", encoding="utf-8")
+env = dict(os.environ, STUDY_CHAT_HOME=str(T), STUDY_CHAT_PORT=str(PORT), STUDY_CHAT_ORIGIN=URL[:-1], STUDY_CHAT_DATA=str(T), STUDY_CHAT_NOTE="12", STUDY_CHAT_CMD=json.dumps([sys.executable, str(fake), str(T / "prompt.txt"), str(T / "x")]), STUDY_CHAT_ROLL="100000000", PYTHONUTF8="1")
 run = lambda: subprocess.Popen([sys.executable, str(ROOT / "chat/server.py")], env=env, stdout=subprocess.DEVNULL)
 API = f"http://127.0.0.1:{PORT}/study-chat/"
 def call(path, body=None, key=KEY):
@@ -29,7 +43,7 @@ def up():
     raise SystemExit("サーバーが動きません")
 sp = run()
 try:
-    assert up() == (200, {"msgs": [], "memory": ""})
+    j = up()[1]; assert j["msgs"] == [] and j["memory"] == "" and j["talks"] == [] and not j["busy"] and j["talk"]["id"].startswith("t")
     # 合言葉・送り方
     assert call("log", key="wrong")[0] == 401 and call("ask", {"id": "abcdef1", "text": "x"}, key="")[0] == 401 and call("nai")[0] == 404
     assert call("ask", {"id": "abcdef1", "text": ""})[0] == 400 and call("ask", {"id": "../../x", "text": "x"})[0] == 400 and call("ask", {"id": "abcdef1", "text": "x" * 2001})[0] == 400
@@ -47,9 +61,15 @@ try:
         p.click(".chatcard .btn"); p.fill("#chatIn", "いつ終わる？"); p.click("#chatSend"); assert p.is_disabled("#chatSend") and "考えています" in p.inner_text("#chatList")
         p.wait_for_function("document.querySelectorAll('.cm.ai').length===2 && !document.querySelector('#chatSend').disabled")
         assert p.locator(".cm.ai .tx b").count() == 2 and "<b>x</b>" in p.inner_text("#chatList") and "いつ終わる？" in (T / "prompt.txt").read_text(encoding="utf-8")      # HTML は文字のまま
+        # 続きの会話: 2 回目からは --resume で、記録は変わったところだけ。前の話は会話の中にある
+        pr, ar = (T / "prompt.txt").read_text(encoding="utf-8"), json.loads((T / "prompt.txt.args").read_text())
+        sid = ar[ar.index("--resume") + 1]; ses = lambda: (T / "sess" / sid).read_text(encoding="utf-8")
+        assert "目標は合格" not in pr and "<記録の変わったところ>" in pr and "q2: ○・" not in pr and "朝のひとこと" in ses() and "目標は合格" in ses()
+        DATA["books"][0]["rounds"][0]["items"]["q3"] = {"t": 120000, "m": "x", "at": now}; (T / "data.json").write_text(json.dumps(DATA), encoding="utf-8")
         # Claude が失敗したとき
         p.fill("#chatIn", "BOOM"); p.click("#chatSend"); p.wait_for_function("!!document.querySelector('.cm.err')"); assert not p.is_disabled("#chatSend")
         p.click('.chatq .btn >> nth=0'); p.wait_for_function("document.querySelectorAll('.cm.ai').length===3 && !document.querySelector('#chatSend').disabled")
+        pr = (T / "prompt.txt").read_text(encoding="utf-8"); assert "教材「本」1周目" in pr and "  q3: ×" in pr and "  q1:" not in pr, pr      # 変わった問題は、教材の見出しといっしょに
         # 記録には触らない。合言葉は記録に入らない
         assert ev("!JSON.stringify(db).includes('study-chat') && !JSON.stringify(db).includes(Chat.cfg.key)") and json.loads((T / "data.json").read_text(encoding="utf-8")) == DATA
         # 同じものが 2 回届いても 1 回だけ
@@ -67,12 +87,26 @@ try:
         mem = lambda: call("log")[1]["memory"]
         say("memo001", "夜型だと覚えて"); time.sleep(1.5); assert "夜型" in mem() and "【これまでの流れ】" in mem()
         noted = json.loads((T / "chat.json").read_text(encoding="utf-8"))["noted"]
-        # 入っていない発言は 30 件を超えても渡す。こわれた覚え書きなら前のものを残し、忘れない
-        cj = json.loads((T / "chat.json").read_text(encoding="utf-8")); base = int(time.time() * 1000)
-        cj["msgs"] += [{"id": f"x{i:06d}", "at": base + i, "role": "me" if i % 2 else "ai", "text": "BADMEMO" if i == 5 else f"はなし{i}"} for i in range(50)]; (T / "chat.json").write_text(json.dumps(cj), encoding="utf-8")
-        time.sleep(.1); say("memo002", "つづき"); pr = (T / "prompt.txt"); time.sleep(1.5)
-        assert "はなし0" in pr.read_text(encoding="utf-8") and "はなし49" in pr.read_text(encoding="utf-8") and "夜型" in mem() and json.loads((T / "chat.json").read_text(encoding="utf-8"))["noted"] == noted
-        p.evaluate("Chat.load()"); p.wait_for_timeout(500); p.click('[data-act="chatMemo"]'); assert "夜型" in p.inner_text(".memo-tx"); p.click('[data-sheet="close"] >> nth=-1')
+        # 会話が読めなくなったら（Claude の更新などで）: 新しく始めて、覚え書きのあとのやり取りを全部渡す（30 件を超えても）。こわれた覚え書きなら前のものを残す
+        cj = json.loads((T / "chat.json").read_text(encoding="utf-8")); base = int(time.time() * 1000); tid = cj["talk"]["id"]
+        cj["msgs"] += [{"id": f"x{i:06d}", "at": base + i, "talk": tid, "role": "me" if i % 2 else "ai", "text": "BADMEMO" if i == 5 else f"はなし{i}"} for i in range(50)]; (T / "chat.json").write_text(json.dumps(cj), encoding="utf-8")
+        (T / "sess" / sid).unlink(); time.sleep(.1); say("memo002", "つづき"); pr = (T / "prompt.txt").read_text(encoding="utf-8"); time.sleep(1.5)
+        assert "はなし0" in pr and "はなし49" in pr and "目標は合格" in pr and "夜型" in pr and "本人: つづき" in pr and pr.count("つづき") == 1 and "夜型" in mem() and json.loads((T / "chat.json").read_text(encoding="utf-8"))["noted"] == noted
+        assert json.loads((T / "chat.json").read_text(encoding="utf-8"))["talk"]["sid"] != sid
+        p.evaluate("Chat.load()"); p.wait_for_timeout(500); p.click('[data-act="chatMenu"]'); p.click('.sheet [data-act="chatMemo"]'); assert "夜型" in p.inner_text(".memo-tx"); p.click('[data-sheet="close"] >> nth=-1')
+        # 新しいトーク: 今のトークの Claude が覚え書きを書き直し、次のトークはそこから始まる。前のトークは読める
+        old = call("log")[1]["talk"]["id"]; p.click('[data-act="chatMenu"]'); p.click('.sheet [data-act="chatNew"]')
+        p.wait_for_function("Chat.cfg.talks?.length===1 && !Chat.cfg.busy && document.querySelectorAll('#chatList .cm').length===1", timeout=15000)
+        j = call("log")[1]; assert j["talk"]["id"] != old and "引き継ぎ 夜型" in j["memory"] and j["msgs"][0]["role"] == "sys" and j["talks"][0]["id"] == old, j
+        assert "新しいトーク" in p.inner_text("#chatList")
+        say("new0001", "はじめまして"); pr, ar = (T / "prompt.txt").read_text(encoding="utf-8"), json.loads((T / "prompt.txt.args").read_text())
+        assert "--session-id" in ar and "引き継ぎ 夜型" in pr and "目標は合格" in pr and "はなし49" not in pr and "本人: はじめまして" in pr
+        assert call("ask", {"id": "new0002", "text": "x"})[0] == 202 and call("new", {})[0] == 409; say("new0003", "y")
+        p.evaluate("Chat.load()"); p.wait_for_timeout(500); p.click('[data-act="chatMenu"]'); p.click('.sheet [data-act="chatOld"]'); p.wait_for_selector(".oldlist"); assert "はなし49" in p.inner_text(".oldlist") and "はじめまして" not in p.inner_text(".oldlist"); p.click('[data-sheet="close"] >> nth=-1')
+        # 長くなったトークは、次に話すときに自動で新しくする。送った発言は新しいトークへ移る
+        cj = json.loads((T / "chat.json").read_text(encoding="utf-8")); cj["talk"]["tok"] = 10**9; (T / "chat.json").write_text(json.dumps(cj), encoding="utf-8")
+        say("roll001", "まだ話す"); j = call("log")[1]; assert [m["role"] for m in j["msgs"]] == ["sys", "me", "ai"] and "長くなった" in j["msgs"][0]["text"] and len(j["talks"]) == 2, j
+        p.evaluate("Chat.load()"); p.wait_for_timeout(500); assert "返事です" in ev("Chat.cfg.last.text")
         p.click('[data-act="closeChat"]'); assert not errs, errs; br.close()
 finally: sp.kill()
 srv.shutdown(); print("chat ok")

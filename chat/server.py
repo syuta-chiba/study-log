@@ -1,10 +1,12 @@
 """アプリの中の対話（VPS で動く）。記録を読んで claude -p に答えてもらう。記録（data.json）は読むだけで、書かない。
+1 つのトーク = 1 つの Claude Code の会話（--session-id で始めて、--resume で続ける）。Claude Code と同じように前の話を覚えていて、長くなると自動で要約される。
+「新しいトーク」では、今のトークの Claude に覚え書きを書き直してもらい、次のトークはその覚え書きから始める。
   python3 chat/server.py          サービス（127.0.0.1:8793、外へは Caddy の /study-chat/*）
   python3 chat/server.py daily    毎朝のひとことを頼む（cron）
   python3 chat/server.py push     やり取りを study-data の chat.json に写す（cron。変わったときだけ）
 秘密と記録は ~/.study-chat/（key = 合言葉、chat.json = やり取り）。公開リポジトリなので、ここに個人のことや合言葉を書かない。
 本人の目標などは study-data の profile.md（非公開）に書く。"""
-import base64, datetime as D, hmac, json, os, re, subprocess, sys, threading, time, urllib.request
+import base64, datetime as D, hmac, json, os, re, subprocess, sys, threading, time, urllib.request, uuid
 from collections import Counter, defaultdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,15 +17,17 @@ ORIGIN = os.environ.get("STUDY_CHAT_ORIGIN", "https://syuta-chiba.github.io")
 REPO, MODEL = "syuta-chiba/study-data", os.environ.get("STUDY_CHAT_MODEL", "sonnet")
 BASE, MAX_TEXT, MAX_DAY, KEEP = "/study-chat/", 2000, 80, 3000
 RECENT, NOTE = 30, int(os.environ.get("STUDY_CHAT_NOTE", "20"))      # そのまま渡す件数、メモを書き直す間隔（NOTE < RECENT なので、すき間ができない）
+ROLL = int(os.environ.get("STUDY_CHAT_ROLL", "120000"))      # トークがこの長さ（トークン）を超えたら、覚え書きに引き継いで新しいトークにする
 LOCK, WORK = threading.Lock(), threading.Lock()
 MARK = {"o": "○", "x": "×", "t": "△"}
 
 SYSTEM = """あなたは、受験勉強をしている人の学習コーチです。勉強管理アプリの中の小さな対話画面で話します。
 - やさしい日本語で、短く具体的に答える。ふつうは 2〜6 文。くわしく聞かれたときだけ長くする。
+- 記録はトークの最初に全部、そのあとは本人の発言のたびに「変わったところ」だけを渡す。同じ項目は、いちばん新しく渡した行が正しい。
 - 渡された「記録」の数字だけを根拠にする。記録にないことは「記録からはわかりません」と言い、数字を作らない。計算済みの数字があればそれを使う。「昨日」「今日」の話は、その日の行の数字だけを使い、全体の数字と混ぜない。
 - 数が少ないとき（目安: 10 問未満）は、まだ参考だと一言そえる。
 - むやみにほめない。よくない所もはっきり、責めない言い方で伝える。最後は次にやることを 1 つに絞る。
-- 「覚え書き」は前の対話から覚えていること。自然に使う。覚えて・忘れてと言われたら、そうすると答える（書き直しは自動で行われる）。覚え書きにも対話にもない昔の話は、覚えているふりをしない。
+- 「覚え書き」は前のトークから覚えていること。自然に使う。覚えて・忘れてと言われたら、そうすると答える（書き直しは自動で行われる）。覚え書きにもこのトークにもない昔の話は、覚えているふりをしない。
 - 記録を直す・消す、アプリの機能を変えることはできない。頼まれたら、できないと伝える。
 - 数学の質問には解き方を答えてよい。自信がないときはそう言う。
 - 画面は文字だけ。見出し・表・コード・LaTeX は使わない。箇条書きは「・」、強調したい所だけ **太字**。式は x^2、∫、√ のような文字で書く。"""
@@ -33,8 +37,12 @@ DAILY = """今日の朝のひとことを書いてください。3〜4 文。
 3. 今日やることを 1 つ（問題の番号や単元がわかれば具体的に）
 あいさつは短く。前の日と同じ言い方・同じ話題をくり返さない。"""
 
-MEMO = """あなたは、学習コーチの「覚え書き」を書き直す係です。今の覚え書きと、そのあとの新しい対話を渡すので、両方をまとめた新しい覚え書きの全文だけを返してください。次の対話では、古い会話の代わりにこれだけが渡されます。
-形（この 2 つの見出しだけ。箇条書きは「・」）:
+MEMO_HEAD = """あなたは、学習コーチの「覚え書き」を書き直す係です。今の覚え書きと、そのあとの新しい対話を渡すので、両方をまとめた新しい覚え書きの全文だけを返してください。次の対話では、古い会話の代わりにこれだけが渡されます。
+"""
+HANDOFF = """このトークをここで閉じて、新しいトークにします。次のトークのあなたには、このトークの代わりに「覚え書き」だけが渡されます。
+下の今の覚え書きに、このトークで話したことを足した、新しい覚え書きの全文だけを返してください（前置きやあいさつは書かない）。
+"""
+MEMO_RULE = """形（この 2 つの見出しだけ。箇条書きは「・」）:
 【覚えておくこと】 本人の希望・決めたこと・約束・使っている本・生活の都合・話し方の好み・苦手なところ。日付が大事なら付ける
 【これまでの流れ】 日付ごとに 1〜2 行。何を相談して、何が決まり、何が途中か
 決まり:
@@ -42,11 +50,18 @@ MEMO = """あなたは、学習コーチの「覚え書き」を書き直す係�
 - 本人が言ったことと、コーチの提案を区別する。提案は「提案（返事なし）」のように書く
 - 勉強時間や正答率などの数字は、いつも別に渡されるので書かない。書くなら日付を付ける
 - 対話にないことを足さない。全部で 5000 字まで。長くなったら【これまでの流れ】の古い日からまとめて短くする"""
+MEMO = MEMO_HEAD + MEMO_RULE
 
 
 def load():
-    try: return json.loads((HOME / "chat.json").read_text(encoding="utf-8"))
-    except FileNotFoundError: return {"msgs": []}
+    try: c = json.loads((HOME / "chat.json").read_text(encoding="utf-8"))
+    except FileNotFoundError: c = {"msgs": []}
+    for m in c["msgs"]: m.setdefault("talk", "t0")      # トークを分ける前のやり取り
+    if not c.get("talk"): c["talk"] = new_talk(); store(c)
+    return c
+
+def new_talk():
+    t = int(time.time() * 1000); return {"id": f"t{t}", "sid": "", "at": t, "tok": 0}      # sid = Claude の会話。まだ話していなければ空
 
 def store(c):
     old, c["msgs"] = c["msgs"][:-KEEP], c["msgs"][-KEEP:]
@@ -144,42 +159,100 @@ def summary(d, now=None):
 
 
 # ---------- 返事を作る ----------
-def ask_claude(prompt, system=SYSTEM, cap=6000):
+def ask_claude(prompt, system=SYSTEM, cap=6000, sid=None, resume=False):
+    """sid がなければ、その場かぎり。あれば、その会話を始める（resume なら続ける）。ask_claude.tok に、今の会話の長さ（トークン）"""
     (HOME / "work").mkdir(exist_ok=True)
-    cmd = json.loads(os.environ["STUDY_CHAT_CMD"]) if os.environ.get("STUDY_CHAT_CMD") else ["claude", "-p", "--model", MODEL, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence", "--output-format", "json", "--system-prompt", system]
-    r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=180, cwd=HOME / "work")
+    cmd = json.loads(os.environ["STUDY_CHAT_CMD"]) if os.environ.get("STUDY_CHAT_CMD") else ["claude", "-p", "--model", MODEL, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--output-format", "json", "--system-prompt", system]
+    cmd = cmd + (["--resume" if resume else "--session-id", sid] if sid else ["--no-session-persistence"])
+    r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=300, cwd=HOME / "work")
     try: j = json.loads(r.stdout)
     except ValueError: j = {}
     out = (j.get("result") or "").strip()
     if r.returncode or j.get("is_error") or not out:
         print("LLM_STATUS|ng|reason=" + (out or r.stderr or "空の返事")[:300].replace("\n", " "), flush=True); raise RuntimeError("Claude の返事がありませんでした")
+    u = j.get("usage") or {}; ask_claude.tok = sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"))
     print("LLM_STATUS|ok|", flush=True); return out[:cap]
 
-def talk_of(ms): return "\n".join(f"[{ts(m['at']):%m/%d %H:%M}] {'本人' if m['role'] == 'me' else 'あなた'}: {m['text'][:1500]}" for m in ms if m["role"] != "err")
-def fresh(c): return [m for m in c["msgs"] if m["at"] > c.get("noted", 0) and m["role"] != "err"]      # まだ覚え書きに入っていない発言
+def talk_of(ms): return "\n".join(f"[{ts(m['at']):%m/%d %H:%M}] {'本人' if m['role'] == 'me' else 'あなた'}: {m['text'][:1500]}" for m in ms if m["role"] in ("me", "ai"))
+def fresh(c): return [m for m in c["msgs"] if m["at"] > c.get("noted", 0) and m["role"] in ("me", "ai")]      # まだ覚え書きに入っていない発言
 
-def remember():
+def remember(force=False):
     """覚え書きを書き直す。失敗しても、入っていない発言はそのまま渡し続けるので忘れない"""
     with LOCK: new = fresh(load())
     asked = any(m["role"] == "me" and re.search("覚え|おぼえ|忘れ|わすれ", m["text"]) for m in new)
-    if not new or (len(new) < NOTE and not asked): return
+    if not new or (len(new) < NOTE and not asked and not force): return True
     old = memory()
     try:
         t = ask_claude(f"<今の覚え書き>\n{old or '（まだない）'}\n</今の覚え書き>\n\n<新しい対話>\n{talk_of(new)}\n</新しい対話>\n\n新しい覚え書きの全文だけを書いてください。", MEMO, 9000)
         if "【覚えておくこと】" not in t or (len(old) > 600 and len(t) < len(old) * .5 and not asked): raise RuntimeError("覚え書きの形がおかしいので、前のものを残します")
     except Exception as e: return print("MEMO_ERR", type(e).__name__, str(e)[:200], flush=True)
+    save_memory(t, new[-1]["at"]); return True
+
+def save_memory(t, noted):
     p = HOME / "memory.md.tmp"; p.write_text(t, encoding="utf-8"); p.replace(HOME / "memory.md")
-    with LOCK: c = load(); c["noted"] = new[-1]["at"]; store(c)
+    with LOCK: c = load(); c["noted"] = max(c.get("noted", 0), noted); store(c)
+
+def sent_path(t): return HOME / "work" / f"{t['sid']}.sent"
+def changed(t, now_sum):
+    """前に渡した記録から変わった行だけ。問題の行には、どの教材かがわかるよう見出しを付ける"""
+    try: old = set(sent_path(t).read_text(encoding="utf-8").split("\n"))
+    except FileNotFoundError: return now_sum
+    out, head, shown = [], "", False
+    for l in now_sum.split("\n"):
+        if l.startswith("教材「"): head, shown = l, False
+        if l and l not in old:
+            if head and l != head and not shown: out.append(head)
+            out.append(l); shown = shown or l == head or bool(head)
+    return "\n".join(out) or "（前から変わっていません）"
+
+def talk_turn(c, prompt_tail, mid=None):
+    """今のトークで Claude に 1 回話してもらう。会話がなければ（または読めなくなっていたら）覚え書きと記録から始める"""
+    t = c["talk"]; data = json.loads(gh_file("data.json") or "{}"); now_sum = summary(data)
+    if t["sid"]:
+        try:
+            text = ask_claude(f"<記録の変わったところ>\n{changed(t, now_sum)}\n</記録の変わったところ>\n\n{prompt_tail}", sid=t["sid"], resume=True)
+            sent_path(t).write_text(now_sum, encoding="utf-8"); return text, ask_claude.tok
+        except Exception as e: print("RESUME_ERR", str(e)[:200], flush=True)      # 会話が読めない: 新しく始めて、このトークのやり取りを渡す
+    prof = gh_file("profile.md") or ""; mine = [m for m in fresh(c) + [m for m in c["msgs"] if m["talk"] == t["id"] and m["at"] <= c.get("noted", 0)] if m["id"] != mid]
+    mine.sort(key=lambda m: m["at"]); t["sid"] = str(uuid.uuid4())      # 覚え書きにまだ入っていない発言（前のトークの分も）と、このトークのやり取りは、そのまま渡す
+    text = ask_claude(f"<本人について>\n{prof}\n</本人について>\n\n<覚え書き（前のトークから、あなたが覚えていること）>\n{memory() or '（まだない）'}\n</覚え書き>\n\n<記録>\n{now_sum}\n</記録>\n\n"
+                      + (f"<覚え書きのあとのやり取り>\n{talk_of(mine[-200:])}\n</覚え書きのあとのやり取り>\n\n" if mine else "") + prompt_tail, sid=t["sid"])
+    sent_path(t).write_text(now_sum, encoding="utf-8"); return text, ask_claude.tok
+
+def close_talk(auto=False):
+    """今のトークを閉じて新しいトークにする。覚え書きは、今のトークの Claude に書き直してもらう（だめなら、やり取りから書き直す）"""
+    with LOCK: c = load(); t = c["talk"]; last = max([m["at"] for m in c["msgs"] if m["talk"] == t["id"]] or [0])
+    ok = True
+    if t["sid"] and last > c.get("noted", 0):
+        old = memory()
+        try:
+            m = ask_claude(f"{HANDOFF}{MEMO_RULE}\n\n<今の覚え書き>\n{old or '（まだない）'}\n</今の覚え書き>", sid=t["sid"], resume=True, cap=9000)
+            if "【覚えておくこと】" not in m or (len(old) > 600 and len(m) < len(old) * .5): raise RuntimeError("覚え書きの形がおかしい")
+            save_memory(m, last)
+        except Exception as e:
+            print("HANDOFF_ERR", str(e)[:200], flush=True); ok = remember(force=True)
+    elif last > c.get("noted", 0): ok = remember(force=True)
+    if not ok: return False
+    with LOCK:
+        c = load(); c["talk"] = n = new_talk(); now = n["at"]
+        for m in c["msgs"]: m.pop("wait", None) if m["role"] == "sys" else None
+        c["msgs"].append({"id": f"s{now}", "at": now, "role": "sys", "talk": n["id"], "text": ("長くなったので、" if auto else "") + "新しいトークにしました。前のトークの内容は覚え書きに引き継いでいます"}); store(c)
+    return True
 
 def answer(mid, daily):
-    """mid の発言（または朝のひとこと）への返事を作って足す。1 つずつ順番に"""
+    """mid の発言（または朝のひとこと）への返事を、今のトークの続きとして作って足す。1 つずつ順番に"""
     with WORK:
+        tok = 0
         try:
-            data = json.loads(gh_file("data.json") or "{}"); prof = gh_file("profile.md") or ""
-            with LOCK: c = load(); ms = c["msgs"]; n = max(RECENT, min(200, len(fresh(c)) + 2))
-            if not daily: ms = ms[:next(i for i, m in enumerate(ms) if m["id"] == mid) + 1]
-            talk = talk_of(ms[-n:])
-            text = ask_claude(f"<本人について>\n{prof}\n</本人について>\n\n<覚え書き（前の対話から、あなたが覚えていること）>\n{memory() or '（まだない）'}\n</覚え書き>\n\n<記録>\n{summary(data)}\n</記録>\n\n<これまでの対話>\n{talk or '（まだない）'}\n</これまでの対話>\n\n" + (DAILY if daily else "対話の最後の、本人の発言に返事をしてください。返事の文だけを書いてください。"))
+            with LOCK: c = load()
+            if c["talk"].get("tok", 0) > ROLL and close_talk(auto=True):      # 長くなったトークは、次に話すときに覚え書きへ引き継いで新しくする
+                with LOCK:
+                    c = load(); x = next((m for m in c["msgs"] if m["id"] == mid), None)
+                    if x: c["msgs"].remove(x); x["talk"] = c["talk"]["id"]; c["msgs"].append(x); store(c)
+            if daily: tail = f"（{ts(time.time() * 1000):%m/%d %H:%M}。本人の発言ではなく、毎朝の自動の頼みです）\n{DAILY}"
+            else: m = next(m for m in c["msgs"] if m["id"] == mid); tail = f"[{ts(m['at']):%m/%d %H:%M}] 本人: {m['text']}"
+            text, tok = talk_turn(c, tail, mid)
+            with LOCK: c2 = load(); c2["talk"].update(sid=c["talk"]["sid"], tok=tok) if c2["talk"]["id"] == c["talk"]["id"] else None; store(c2)
             new = {"role": "ai", "text": text}
         except Exception as e:
             print("ERR", type(e).__name__, str(e)[:200], flush=True)
@@ -187,7 +260,7 @@ def answer(mid, daily):
             new = {"role": "err", "text": "返事を作れませんでした。少し待って、もう一度送ってください"}
         now = int(time.time() * 1000)
         with LOCK:
-            c = load(); m = {"id": f"a{now}", "at": now, **new}
+            c = load(); m = {"id": f"a{now}", "at": now, "talk": c["talk"]["id"], **new}
             if daily: m["daily"] = 1
             else:
                 for x in c["msgs"]:
@@ -195,6 +268,14 @@ def answer(mid, daily):
             c["msgs"].append(m); store(c)
         remember()
         return True
+
+def renew():
+    with WORK:
+        if close_talk(): return
+        with LOCK:
+            c = load(); now = int(time.time() * 1000)
+            for m in c["msgs"]: m.pop("wait", None) if m["role"] == "sys" else None
+            c["msgs"].append({"id": f"e{now}", "at": now, "role": "err", "talk": c["talk"]["id"], "text": "新しいトークにできませんでした。少し待って、もう一度ためしてください"}); store(c)
 
 
 class H(BaseHTTPRequestHandler):
@@ -212,15 +293,30 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.split("?")[0] != BASE + "log": return self.out(404, {"error": "ありません"})
         if not self.ok(): return
-        with LOCK: ms = load()["msgs"]
-        self.out(200, {"msgs": ms[-60:], "memory": memory()})
+        q = re.search(r"[?&]talk=(t\d+)", self.path)
+        with LOCK: c = load()
+        ms, tid = c["msgs"], c["talk"]["id"]
+        if q: return self.out(200, {"msgs": [m for m in ms if m["talk"] == q[1]][-300:]})      # 前のトークを読む
+        talks = {}
+        for m in ms: talks.setdefault(m["talk"], {"id": m["talk"], "at": m["at"], "n": 0, "first": ""}); x = talks[m["talk"]]; x["n"] += m["role"] in ("me", "ai"); x["first"] = x["first"] or (m["text"][:40] if m["role"] == "me" else "")
+        busy = any(m.get("wait") for m in ms)      # 新しいトークにしている途中も含む
+        last = next((m for m in reversed(ms) if m["role"] == "ai"), None)
+        self.out(200, {"msgs": [m for m in ms if m["talk"] == tid][-60:], "talk": {"id": tid, "at": c["talk"]["at"], "tok": c["talk"].get("tok", 0)}, "busy": busy, "last": last,
+                       "talks": [x for x in reversed(talks.values()) if x["id"] != tid and x["n"]][:50], "memory": memory()})
     def do_POST(self):
         p = self.path.split("?")[0]
-        if p not in (BASE + "ask", BASE + "daily"): return self.out(404, {"error": "ありません"})
+        if p not in (BASE + "ask", BASE + "daily", BASE + "new"): return self.out(404, {"error": "ありません"})
         if not self.ok(): return
         try: n = int(self.headers.get("Content-Length") or 0); assert 0 <= n <= 20000; j = json.loads(self.rfile.read(n) or b"{}"); assert isinstance(j, dict)
         except Exception: return self.out(400, {"error": "送り方がおかしいです"})
         now = int(time.time() * 1000)
+        if p.endswith("new"):
+            with LOCK:
+                c = load()
+                if any(m.get("wait") for m in c["msgs"]): return self.out(409, {"error": "返事を待っているところです。少し待ってください"})
+                if not any(m["talk"] == c["talk"]["id"] and m["role"] in ("me", "ai") for m in c["msgs"]): return self.out(200, {"ok": True})      # まだ何も話していない
+                c["msgs"].append({"id": f"w{now}", "at": now, "role": "sys", "talk": c["talk"]["id"], "text": "今のトークを覚え書きにまとめています…", "wait": 1}); store(c)
+            threading.Thread(target=renew, daemon=True).start(); return self.out(202, {"ok": True})
         if p.endswith("daily"):      # 今日の分がもうあれば作らない
             with LOCK: done = any(m.get("daily") and ts(m["at"]).date() == ts(now).date() for m in load()["msgs"])
             return self.out(200, {"done": True}) if done else self.out(200 if (r := answer(None, True)) else 500, {"done": r})
@@ -230,7 +326,8 @@ class H(BaseHTTPRequestHandler):
             c = load()
             if any(m["id"] == mid for m in c["msgs"]): return self.out(202, {"ok": True})      # 同じものが 2 回届いた
             if sum(m["role"] == "me" and ts(m["at"]).date() == ts(now).date() for m in c["msgs"]) >= MAX_DAY: return self.out(429, {"error": "今日はたくさん話したので、続きは明日にしてください"})
-            c["msgs"].append({"id": mid, "at": now, "role": "me", "text": text, "wait": 1}); store(c)
+            if any(m.get("wait") and m["role"] == "sys" for m in c["msgs"]): return self.out(409, {"error": "新しいトークにしているところです。少し待ってから送ってください"})
+            c["msgs"].append({"id": mid, "at": now, "role": "me", "talk": c["talk"]["id"], "text": text, "wait": 1}); store(c)
         threading.Thread(target=answer, args=(mid, False), daemon=True).start()
         self.out(202, {"ok": True})
 
@@ -255,7 +352,7 @@ def main():
         q = urllib.request.Request(f"http://127.0.0.1:{PORT}{BASE}daily", data=b"{}", headers={"Authorization": "Bearer " + key()})
         return print(D.datetime.now(JST).strftime("%m/%d %H:%M"), urllib.request.urlopen(q, timeout=400).read().decode())
     c = load()      # 動いている途中で止まった分は、待ちのまま残さない
-    for m in [m for m in c["msgs"] if m.pop("wait", None)]: c["msgs"].insert(c["msgs"].index(m) + 1, {"id": "e" + m["id"], "at": m["at"] + 1, "role": "err", "text": "途中で止まりました。もう一度送ってください"})
+    for m in [m for m in c["msgs"] if m.pop("wait", None)]: c["msgs"].insert(c["msgs"].index(m) + 1, {"id": "e" + m["id"], "at": m["at"] + 1, "role": "err", "talk": m["talk"], "text": "途中で止まりました。もう一度ためしてください"})
     if c["msgs"]: store(c)
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
 

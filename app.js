@@ -1492,7 +1492,8 @@ const Sync = {
   flush(){ if(!this.cfg.token || !this.timer) return; clearTimeout(this.timer); this.timer = null;
     const body = JSON.stringify(db); this.push(this.cfg.sha, body.length < 45000).catch(() => {}); },
 };
-/* ---------- 対話（VPS の chat/server.py が、記録を読んで Claude に答えてもらう。つなぐ先と合言葉は QR で受け取る） ---------- */
+/* ---------- 対話（VPS の chat/server.py が、記録を読んで Claude に答えてもらう。つなぐ先と合言葉は QR で受け取る） ----------
+   1 つのトーク = Claude Code の 1 つの会話（前の話を覚えている）。「新しいトーク」で、覚え書きに引き継いで始め直す。msgs は今のトークの分だけ */
 const CHAT_KEY = 'study-chat-v1';    // {url, key, msgs}。合言葉なので db やファイルには入れない
 const Chat = {
   cfg: (() => { try{ return JSON.parse(localStorage.getItem(CHAT_KEY)) || {}; }catch(e){ return {}; } })(), open:false, sending:null, err:'', timer:null, sig:'',
@@ -1508,10 +1509,10 @@ const Chat = {
   when(at){ const k = dayKey(at); return (k === today() ? '今日' : dayLabel(k)) + ' ' + hhmm(at); },
   async load(){
     if(!this.on) return; clearTimeout(this.timer);
-    try{ const j = await this.req('log'); this.cfg.msgs = j.msgs || []; this.cfg.memory = j.memory || ''; this.err = ''; this.store(); }
+    try{ const j = await this.req('log'); Object.assign(this.cfg, {msgs:j.msgs || [], memory:j.memory || '', last:j.last || null, talks:j.talks || [], busy:!!j.busy}); this.err = ''; this.store(); }
     catch(e){ this.err = e.status ? e.message : '対話のサーバーにつながりません（計測と記録は使えます）'; }
     this.draw(); if(tab === 'home' && !$('#form').classList.contains('show')) renderHome();
-    if(this.msgs().some(m => m.wait) && document.visibilityState === 'visible') this.timer = setTimeout(() => this.load(), this.err ? 8000 : 2500);
+    if((this.cfg.busy || this.msgs().some(m => m.wait)) && document.visibilityState === 'visible') this.timer = setTimeout(() => this.load(), this.err ? 8000 : 2500);
   },
   async send(text){
     if(this.sending) return; const m = {id:Date.now().toString(36) + Math.random().toString(36).slice(2, 10), role:'me', text, at:Date.now()};
@@ -1523,15 +1524,15 @@ const Chat = {
   draw(bottom){
     $('#chat').classList.toggle('show', this.open); if(!this.open) return;
     const ms = this.msgs().slice(), box = $('#chatList'); if(this.sending) ms.push({...this.sending, wait:1});
-    const wait = ms.some(m => m.wait), sig = JSON.stringify([ms, this.err]); $('#chatSend').disabled = wait; if(sig === this.sig && !bottom) return; this.sig = sig;
+    const wait = this.cfg.busy || ms.some(m => m.wait), sig = JSON.stringify([ms, this.err]); $('#chatSend').disabled = wait; if(sig === this.sig && !bottom) return; this.sig = sig;
     const near = bottom || box.scrollHeight - box.scrollTop - box.clientHeight < 120;
-    box.innerHTML = (ms.length ? ms.map(m => `<div class="cm ${m.role}">${m.daily ? '<div class="hint">朝のひとこと</div>' : ''}<div class="tx">${this.text(m.text)}</div><div class="hint">${this.when(m.at)}</div></div>`).join('') : '<div class="note">記録を見ながら答えます。たとえば「今日は何をやればいい？」と聞いてみてください</div>')
-      + (wait ? '<div class="cm ai"><div class="tx hint">記録を見て考えています…</div></div>' : '') + (this.err ? `<div class="hint late" style="margin:8px 4px">! ${esc(this.err)}</div>` : '');
+    box.innerHTML = (ms.length ? ms.map(m => m.role === 'sys' ? `<div class="cm sys hint">${esc(m.text)}</div>` : `<div class="cm ${m.role}">${m.daily ? '<div class="hint">朝のひとこと</div>' : ''}<div class="tx">${this.text(m.text)}</div><div class="hint">${this.when(m.at)}</div></div>`).join('') : '<div class="note">記録を見ながら答えます。たとえば「今日は何をやればいい？」と聞いてみてください</div>')
+      + (wait && !ms.some(m => m.role === 'sys' && m.wait) ? '<div class="cm ai"><div class="tx hint">記録を見て考えています…</div></div>' : '') + (this.err ? `<div class="hint late" style="margin:8px 4px">! ${esc(this.err)}</div>` : '');
     if(near) box.scrollTop = box.scrollHeight;
   },
   // ホームのいちばん上: いちばん新しい Claude の言葉
   card(){
-    if(!this.on) return ''; const m = this.msgs().filter(x => x.role === 'ai').pop();
+    if(!this.on) return ''; const m = this.cfg.last || this.msgs().filter(x => x.role === 'ai').pop();
     return `<div class="note chatcard" data-act="openChat"><div class="hint">Claude${m ? ' ・ ' + this.when(m.at) : ''}</div><div class="tx">${m ? this.text(m.text) : '記録を見ながら、相談や分析ができます'}</div><button class="btn wide" data-act="openChat">話す・質問する</button></div>`;
   },
   setHtml(){
@@ -1544,7 +1545,20 @@ Object.assign(ACT, {
   closeChat(){ Chat.open = false; $('#chatIn').blur(); Chat.draw(); renderAll(); },
   chatSend(){ const v = $('#chatIn').value.trim(); if(!v || $('#chatSend').disabled) return; if(v.length > 2000) return toast('2000 字までにしてください'); Chat.send(v); },
   chatAsk(d){ if(!$('#chatSend').disabled) Chat.send(d.t); },
-  chatMemo(){ openSheet(`<h3>Claude が覚えていること</h3><div class="note memo-tx">${Chat.cfg.memory ? Chat.text(Chat.cfg.memory) : 'まだありません。話した内容が、20 件くらいごとにここへまとまります'}</div><div class="hint" style="margin:8px 2px">直したいときは、対話で「〇〇を覚えて」「〇〇は忘れて」と送ってください</div><button class="btn wide" data-sheet="close">閉じる</button>`); },
+  chatMenu(){
+    const ts = Chat.cfg.talks || [];
+    openSheet(`<h3>トーク</h3><div class="hint" style="margin:0 2px 8px">今のトークの話は、Claude が覚えています。話題を変えたいときや長くなったときは、新しいトークにしてください（今のトークの内容は覚え書きに引き継ぎます）</div>
+      <button class="btn wide primary" data-act="chatNew" data-sheet="close">＋ 新しいトーク</button><button class="btn wide" data-act="chatMemo">覚え書きを読む</button>
+      ${ts.length ? '<h3 style="margin-top:14px">前のトーク</h3>' + ts.map(t => `<button class="btn wide oldtalk" data-act="chatOld" data-id="${esc(t.id)}">${esc(Chat.when(t.at))}<span class="hint"> ${t.n} 件${t.first ? '・' + esc(t.first) : ''}</span></button>`).join('') : ''}
+      <button class="btn wide" data-sheet="close">閉じる</button>`); },
+  async chatNew(){
+    if(Chat.cfg.busy || Chat.sending || !Chat.msgs().some(m => m.role === 'me' || m.role === 'ai')) return toast(Chat.cfg.busy ? '少し待ってください' : '今のトークは、まだ何も話していません');
+    try{ await Chat.req('new', {}); }catch(e){ return toast(e.message || 'つながりませんでした'); }
+    Chat.draw(true); Chat.load(); },
+  async chatOld(d){
+    let j; try{ j = await Chat.req('log?talk=' + encodeURIComponent(d.id)); }catch(e){ return toast(e.message || 'つながりませんでした'); }
+    openSheet(`<h3>前のトーク</h3><div class="oldlist">${(j.msgs || []).map(m => m.role === 'sys' ? `<div class="cm sys hint">${esc(m.text)}</div>` : `<div class="cm ${m.role}"><div class="tx">${Chat.text(m.text)}</div><div class="hint">${Chat.when(m.at)}</div></div>`).join('')}</div><button class="btn wide" data-sheet="close">閉じる</button>`); },
+  chatMemo(){ openSheet(`<h3>Claude が覚えていること</h3><div class="note memo-tx">${Chat.cfg.memory ? Chat.text(Chat.cfg.memory) : 'まだありません。話した内容が、20 件くらいごとと、新しいトークにしたときに、ここへまとまります'}</div><div class="hint" style="margin:8px 2px">直したいときは、対話で「〇〇を覚えて」「〇〇は忘れて」と送ってください</div><button class="btn wide" data-sheet="close">閉じる</button>`); },
   chatOff(){ if(!confirm('この端末から、対話のつながりを消します。やり取りはサーバーに残ります。よろしいですか？')) return; Chat.cfg = {}; localStorage.removeItem(CHAT_KEY); renderAll(); },
 });
 
