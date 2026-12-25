@@ -46,6 +46,8 @@ with sync_playwright() as pw:
     ev("()=>{ ACT.openQ({q:'q3'}); ACT.toggleQ(); ACT.openSw(); }"); assert ev("!!db.running"); ev("ACT.swSec({})"); assert ev("!db.running && !!db.sw.run")
     # 計測中に開き直したら、その問題の画面から始まる
     ev("()=>{ ACT.openQ({q:'q3'}); ACT.toggleQ(); }"); p.reload(); assert ev("openQ==='q3' && db.running.q==='q3'") and p.is_visible('#watch')
+    # 小問のある問題で画面が縦にあふれても、「解く / 読む」はつぶれない（iPhone で見えなくなっていた）
+    p.set_viewport_size({"width": 390, "height": 600}); ev("ACT.openQ({q:'q2-1'})"); assert p.locator('#dMode').bounding_box()['height'] >= 36
     assert not errs, errs
     br.close()
 srv.shutdown(); print("read ok")
