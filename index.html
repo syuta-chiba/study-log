@@ -177,6 +177,7 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 .chatfoot{border-top:1px solid var(--line); background:var(--bg); padding:8px 12px calc(env(safe-area-inset-bottom) + 10px)} .chatq{display:flex; gap:6px; overflow-x:auto; margin-bottom:8px} .chatq .btn{flex:none}
 .chatin{display:flex; gap:8px; align-items:flex-end} .chatin textarea{flex:1; min-width:0; font:inherit; font-size:16px; line-height:1.4; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--fg); resize:none; field-sizing:content; max-height:130px}
 .memo-tx{white-space:pre-wrap; overflow-wrap:anywhere; max-height:55vh; overflow-y:auto; line-height:1.65; -webkit-user-select:text; user-select:text}
+.cur{display:inline-block; width:8px; height:1em; margin-left:2px; vertical-align:-2px; background:var(--run); animation:cur 1s steps(2) infinite} @keyframes cur{50%{opacity:0}}
 .cm.sys{max-width:none; text-align:center; margin:4px 0 14px} .oldlist{max-height:60vh; overflow-y:auto; margin-bottom:8px; -webkit-user-select:text; user-select:text} .oldtalk{text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .chatcard{margin-bottom:4px} .chatcard .tx{white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.65; margin-top:2px}
 .chart{background:var(--card); border-radius:12px; padding:10px 8px 6px}
@@ -393,6 +394,6 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 <div class="toast" id="toast"></div>
 <input type="file" id="bkFile" accept=".json,application/json" style="display:none">
 
-<script src="app.js?v=20261225122329" id="appjs"></script>
+<script src="app.js?v=20261226133426" id="appjs"></script>
 </body>
 </html>

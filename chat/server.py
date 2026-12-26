@@ -6,7 +6,7 @@
   python3 chat/server.py push     やり取りを study-data の chat.json に写す（cron。変わったときだけ）
 秘密と記録は ~/.study-chat/（key = 合言葉、chat.json = やり取り）。公開リポジトリなので、ここに個人のことや合言葉を書かない。
 本人の目標などは study-data の profile.md（非公開）に書く。"""
-import base64, datetime as D, hmac, json, os, re, subprocess, sys, threading, time, urllib.request, uuid
+import base64, csv, datetime as D, hmac, json, os, re, subprocess, sys, tempfile, threading, time, urllib.request, uuid
 from collections import Counter, defaultdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -14,7 +14,9 @@ from pathlib import Path
 HOME = Path(os.environ.get("STUDY_CHAT_HOME", Path.home() / ".study-chat"))
 PORT = int(os.environ.get("STUDY_CHAT_PORT", "8793"))
 ORIGIN = os.environ.get("STUDY_CHAT_ORIGIN", "https://syuta-chiba.github.io")
-REPO, MODEL = "syuta-chiba/study-data", os.environ.get("STUDY_CHAT_MODEL", "sonnet")
+REPO, MODEL = "syuta-chiba/study-data", os.environ.get("STUDY_CHAT_MODEL", "opus")      # 対話。覚え書きの書き直し（会話とは別のもの）は sonnet
+VER = 2      # 話し方の決まり（SYSTEM）や道具を変えたら増やす。会話は始めたときの決まりのまま続くので、番号がちがうトークは次に話すとき新しい会話で始め直す（やり取りは渡す）
+TOOLS, LIVE = "Read,Grep,Glob,WebSearch", {}      # LIVE = いま書いている途中の返事 {text, doing}
 BASE, MAX_TEXT, MAX_DAY, KEEP = "/study-chat/", 2000, 80, 3000
 RECENT, NOTE = 30, int(os.environ.get("STUDY_CHAT_NOTE", "20"))      # そのまま渡す件数、メモを書き直す間隔（NOTE < RECENT なので、すき間ができない）
 ROLL = int(os.environ.get("STUDY_CHAT_ROLL", "120000"))      # トークがこの長さ（トークン）を超えたら、覚え書きに引き継いで新しいトークにする
@@ -22,14 +24,18 @@ LOCK, WORK = threading.Lock(), threading.Lock()
 MARK = {"o": "○", "x": "×", "t": "△"}
 
 SYSTEM = """あなたは、受験勉強をしている人の学習コーチです。勉強管理アプリの中の小さな対話画面で話します。
-- やさしい日本語で、短く具体的に答える。ふつうは 2〜6 文。くわしく聞かれたときだけ長くする。
+- やさしい日本語で、具体的に答える。かんたんな質問は 2〜6 文。分析・計画・解き方を聞かれたときは、必要なだけ書いてよい（結論を先に）。
 - 記録はトークの最初に全部、そのあとは本人の発言のたびに「変わったところ」だけを渡す。同じ項目は、いちばん新しく渡した行が正しい。
-- 渡された「記録」の数字だけを根拠にする。記録にないことは「記録からはわかりません」と言い、数字を作らない。計算済みの数字があればそれを使う。「昨日」「今日」の話は、その日の行の数字だけを使い、全体の数字と混ぜない。
+- 渡された「記録」と、下のファイルの数字だけを根拠にする。記録にないことは「記録からはわかりません」と言い、数字を作らない。計算済みの数字があればそれを使う。「昨日」「今日」の話は、その日の行の数字だけを使い、全体の数字と混ぜない。
 - 数が少ないとき（目安: 10 問未満）は、まだ参考だと一言そえる。
 - むやみにほめない。よくない所もはっきり、責めない言い方で伝える。最後は次にやることを 1 つに絞る。
 - 「覚え書き」は前のトークから覚えていること。自然に使う。覚えて・忘れてと言われたら、そうすると答える（書き直しは自動で行われる）。覚え書きにもこのトークにもない昔の話は、覚えているふりをしない。
 - 記録を直す・消す、アプリの機能を変えることはできない。頼まれたら、できないと伝える。
 - 数学の質問には解き方を答えてよい。自信がないときはそう言う。
+- 渡された記録で足りないとき（昔のこと、教材ごとの細かい数字、前に話したこと）は、推測せずに、今いるフォルダのファイルを Read・Grep で調べてから答える。足りるときは調べずにすぐ答える。
+  records/daily.csv = 日×教材の時間（分）、records/weekly.csv・records/monthly.csv = 週・月×教材の合計（分、計算済み。自分で足し算せずこれを使う）、records/log.csv = 1 件ずつの記録とメモ、records/problems.csv = 問題ごとの印・時間・読み・メモ（全部の教材と回）、talks/年-月.txt = これまでの対話の原文
+- 入試の日程や配点など外の事実は、WebSearch で調べてよい。どこの情報かを一言そえる。検索の言葉に本人の個人的なことを入れない。
+- 調べる前の「調べます」のような前置きは書かない。返事には調べた結果だけを書く。ファイル名は本人に言わない。
 - 画面は文字だけ。見出し・表・コード・LaTeX は使わない。箇条書きは「・」、強調したい所だけ **太字**。式は x^2、∫、√ のような文字で書く。"""
 DAILY = """今日の朝のひとことを書いてください。3〜4 文。
 1. 昨日の勉強時間と結果を数字で 1 つ。昨日の記録がなければ責めずにそう書く
@@ -159,18 +165,62 @@ def summary(d, now=None):
 
 
 # ---------- 返事を作る ----------
-def ask_claude(prompt, system=SYSTEM, cap=6000, sid=None, resume=False):
-    """sid がなければ、その場かぎり。あれば、その会話を始める（resume なら続ける）。ask_claude.tok に、今の会話の長さ（トークン）"""
+def write_files(data):
+    """Claude が自分で調べるためのファイルを、今の記録から作り直す（元の記録には触らない）"""
+    w = HOME / "work"; (w / "records").mkdir(parents=True, exist_ok=True); (w / "talks").mkdir(exist_ok=True)
+    S = {s["id"]: s["name"] for s in data.get("subjects", [])}; B = {b["id"]: b for b in data.get("books", [])}
+    def table(name, head, rows):
+        with open(w / "records" / name, "w", encoding="utf-8", newline="") as f: c = csv.writer(f, lineterminator="\n"); c.writerow(head); c.writerows(rows)
+    sums = {k: Counter() for k in ("daily", "weekly", "monthly")}; log = []
+    for l in sorted(data.get("log", []), key=lambda l: l["d"]):
+        t = ts(l["d"]); d = t.date(); who = (S.get(l.get("sub"), "?"), B[l["book"]]["name"] if l.get("book") in B else "教材なし")
+        for k, p in (("daily", str(d)), ("weekly", f"{d - D.timedelta(d.weekday())}"), ("monthly", f"{d:%Y-%m}")): sums[k][(p, *who)] += l["ms"]; sums[k][(p, "合計", "")] += l["ms"]
+        log.append([d, WD[d.weekday()], "" if l.get("manual") and not l.get("hm") else f"{t:%H:%M}", *who, round(l["ms"] / 60000, 1), l.get("note") or ""])
+    for k, h in (("daily", "日付"), ("weekly", "週の月曜"), ("monthly", "月")): table(k + ".csv", [h, "科目", "教材", "分", "時間"], [[*a, int(v // 60000), hm(v)] for a, v in sorted(sums[k].items())])
+    table("log.csv", ["日付", "曜日", "始めた時刻", "科目", "教材", "分", "メモ"], log)
+    table("problems.csv", ["教材", "回", "単元", "問題", "印（小問ごと）", "解き（秒）", "読み（秒）", "印を付けた日", "メモ"],
+          [[b["name"], rn, q["sec"], q["n"], "".join(MARK.get(m, "・") for m in q["ms"]), int(q["t"] // 1000), int(q["rt"] // 1000), ts(q["at"]).date() if q["at"] else "", q["memo"]] for b in B.values() if not b.get("noq") for rn, qs in books_q(b) for q in qs if q["t"] or q["rt"] or any(q["ms"]) or q["memo"]])
+    ms = [json.loads(x) for x in (HOME / "old.jsonl").read_text(encoding="utf-8").splitlines()] if (HOME / "old.jsonl").exists() else []
+    with LOCK: ms += load()["msgs"]
+    by = defaultdict(list)
+    for m in ms: by[f"{ts(m['at']):%Y-%m}"].append(m)
+    for k, v in by.items(): (w / "talks" / f"{k}.txt").write_text("\n".join(f"[{ts(m['at']):%m/%d %H:%M}] {'本人' if m['role'] == 'me' else 'あなた'}: {m['text']}" for m in v if m["role"] in ("me", "ai")), encoding="utf-8")
+
+DOING = {"WebSearch": "ネットで調べています", "Read": "記録を調べています", "Grep": "記録を調べています", "Glob": "記録を調べています"}
+def ask_claude(prompt, system=SYSTEM, cap=12000, sid=None, resume=False, live=False):
+    """sid がなければ、その場かぎり（道具なし）。あれば、その会話を始める（resume なら続ける）。ask_claude.tok に、今の会話の長さ（トークン）。live なら書いている途中を LIVE に出す"""
     (HOME / "work").mkdir(exist_ok=True)
-    cmd = json.loads(os.environ["STUDY_CHAT_CMD"]) if os.environ.get("STUDY_CHAT_CMD") else ["claude", "-p", "--model", MODEL, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--output-format", "json", "--system-prompt", system]
-    cmd = cmd + (["--resume" if resume else "--session-id", sid] if sid else ["--no-session-persistence"])
-    r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=300, cwd=HOME / "work")
-    try: j = json.loads(r.stdout)
-    except ValueError: j = {}
+    cmd = json.loads(os.environ["STUDY_CHAT_CMD"]) if os.environ.get("STUDY_CHAT_CMD") else ["claude", "-p", "--restricted", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--output-format", "stream-json", "--include-partial-messages", "--verbose"]
+    # --restricted: コマンドは動かせず、読めるのは work/ の中だけ。書く道具は渡さない
+    cmd = cmd + ["--model", MODEL if sid else "sonnet", "--tools", TOOLS if sid else "", "--system-prompt", system]
+    if sid: cmd += ["--allowedTools", "WebSearch", *(["--fallback-model", "sonnet"] if MODEL != "sonnet" else [])]
+    cmd += ["--resume" if resume else "--session-id", sid] if sid else ["--no-session-persistence"]
+    j, use = {}, None
+    with tempfile.TemporaryFile() as err:
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True, encoding="utf-8", cwd=HOME / "work"); kill = threading.Timer(420, p.kill); kill.start()
+        try:
+            try: p.stdin.write(prompt); p.stdin.close()
+            except OSError: pass
+            for line in p.stdout:
+                try: e = json.loads(line)
+                except ValueError: continue
+                k = e.get("type")
+                if k == "stream_event":
+                    v = e["event"]; b, d = v.get("content_block") or {}, v.get("delta") or {}
+                    if not live: continue
+                    if v["type"] == "message_start": LIVE.update(text="")
+                    elif b.get("type") == "tool_use": LIVE.update(text="", doing=DOING.get(b.get("name"), "調べています"))
+                    elif b.get("type") == "thinking": LIVE.update(doing="考えています")
+                    elif d.get("type") == "text_delta": LIVE.update(text=LIVE.get("text", "") + d["text"])
+                elif k == "assistant": use = (e.get("message") or {}).get("usage") or use
+                elif k in (None, "result"): j = e
+            p.wait()
+        finally: kill.cancel(); p.poll() is None and p.kill()
+        err.seek(0); bad = err.read().decode("utf-8", "replace")
     out = (j.get("result") or "").strip()
-    if r.returncode or j.get("is_error") or not out:
-        print("LLM_STATUS|ng|reason=" + (out or r.stderr or "空の返事")[:300].replace("\n", " "), flush=True); raise RuntimeError("Claude の返事がありませんでした")
-    u = j.get("usage") or {}; ask_claude.tok = sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"))
+    if p.returncode or j.get("is_error") or not out:
+        print("LLM_STATUS|ng|reason=" + (out or bad or "空の返事")[:300].replace("\n", " "), flush=True); raise RuntimeError("Claude の返事がありませんでした")
+    u = use or j.get("usage") or {}; ask_claude.tok = sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"))
     print("LLM_STATUS|ok|", flush=True); return out[:cap]
 
 def talk_of(ms): return "\n".join(f"[{ts(m['at']):%m/%d %H:%M}] {'本人' if m['role'] == 'me' else 'あなた'}: {m['text'][:1500]}" for m in ms if m["role"] in ("me", "ai"))
@@ -207,16 +257,16 @@ def changed(t, now_sum):
 
 def talk_turn(c, prompt_tail, mid=None):
     """今のトークで Claude に 1 回話してもらう。会話がなければ（または読めなくなっていたら）覚え書きと記録から始める"""
-    t = c["talk"]; data = json.loads(gh_file("data.json") or "{}"); now_sum = summary(data)
-    if t["sid"]:
+    t = c["talk"]; data = json.loads(gh_file("data.json") or "{}"); now_sum = summary(data); live = bool(mid); write_files(data)
+    if t["sid"] and t.get("ver") == VER:
         try:
-            text = ask_claude(f"<記録の変わったところ>\n{changed(t, now_sum)}\n</記録の変わったところ>\n\n{prompt_tail}", sid=t["sid"], resume=True)
+            text = ask_claude(f"<記録の変わったところ>\n{changed(t, now_sum)}\n</記録の変わったところ>\n\n{prompt_tail}", sid=t["sid"], resume=True, live=live)
             sent_path(t).write_text(now_sum, encoding="utf-8"); return text, ask_claude.tok
         except Exception as e: print("RESUME_ERR", str(e)[:200], flush=True)      # 会話が読めない: 新しく始めて、このトークのやり取りを渡す
     prof = gh_file("profile.md") or ""; mine = [m for m in fresh(c) + [m for m in c["msgs"] if m["talk"] == t["id"] and m["at"] <= c.get("noted", 0)] if m["id"] != mid]
-    mine.sort(key=lambda m: m["at"]); t["sid"] = str(uuid.uuid4())      # 覚え書きにまだ入っていない発言（前のトークの分も）と、このトークのやり取りは、そのまま渡す
+    mine.sort(key=lambda m: m["at"]); t["sid"], t["ver"] = str(uuid.uuid4()), VER      # 覚え書きにまだ入っていない発言（前のトークの分も）と、このトークのやり取りは、そのまま渡す
     text = ask_claude(f"<本人について>\n{prof}\n</本人について>\n\n<覚え書き（前のトークから、あなたが覚えていること）>\n{memory() or '（まだない）'}\n</覚え書き>\n\n<記録>\n{now_sum}\n</記録>\n\n"
-                      + (f"<覚え書きのあとのやり取り>\n{talk_of(mine[-200:])}\n</覚え書きのあとのやり取り>\n\n" if mine else "") + prompt_tail, sid=t["sid"])
+                      + (f"<覚え書きのあとのやり取り>\n{talk_of(mine[-200:])}\n</覚え書きのあとのやり取り>\n\n" if mine else "") + prompt_tail, sid=t["sid"], live=live)
     sent_path(t).write_text(now_sum, encoding="utf-8"); return text, ask_claude.tok
 
 def close_talk(auto=False):
@@ -242,7 +292,7 @@ def close_talk(auto=False):
 def answer(mid, daily):
     """mid の発言（または朝のひとこと）への返事を、今のトークの続きとして作って足す。1 つずつ順番に"""
     with WORK:
-        tok = 0
+        tok = 0; LIVE.clear()
         try:
             with LOCK: c = load()
             if c["talk"].get("tok", 0) > ROLL and close_talk(auto=True):      # 長くなったトークは、次に話すときに覚え書きへ引き継いで新しくする
@@ -252,7 +302,7 @@ def answer(mid, daily):
             if daily: tail = f"（{ts(time.time() * 1000):%m/%d %H:%M}。本人の発言ではなく、毎朝の自動の頼みです）\n{DAILY}"
             else: m = next(m for m in c["msgs"] if m["id"] == mid); tail = f"[{ts(m['at']):%m/%d %H:%M}] 本人: {m['text']}"
             text, tok = talk_turn(c, tail, mid)
-            with LOCK: c2 = load(); c2["talk"].update(sid=c["talk"]["sid"], tok=tok) if c2["talk"]["id"] == c["talk"]["id"] else None; store(c2)
+            with LOCK: c2 = load(); c2["talk"].update(sid=c["talk"]["sid"], tok=tok, ver=VER) if c2["talk"]["id"] == c["talk"]["id"] else None; store(c2)
             new = {"role": "ai", "text": text}
         except Exception as e:
             print("ERR", type(e).__name__, str(e)[:200], flush=True)
@@ -266,7 +316,7 @@ def answer(mid, daily):
                 for x in c["msgs"]:
                     if x["id"] == mid: x.pop("wait", None)
             c["msgs"].append(m); store(c)
-        remember()
+        LIVE.clear(); remember()
         return True
 
 def renew():
@@ -291,6 +341,10 @@ class H(BaseHTTPRequestHandler):
         time.sleep(.5); self.out(401, {"error": "合言葉がちがいます"}); return False
     def do_OPTIONS(self): self.out(204)
     def do_GET(self):
+        if self.path == BASE + "live":      # 書いている途中（1 秒ごとに見に来るので軽く）
+            if not self.ok(): return
+            with LOCK: busy = any(m.get("wait") for m in load()["msgs"])
+            return self.out(200, {"busy": busy, "text": LIVE.get("text", ""), "doing": LIVE.get("doing", "")})
         if self.path.split("?")[0] != BASE + "log": return self.out(404, {"error": "ありません"})
         if not self.ok(): return
         q = re.search(r"[?&]talk=(t\d+)", self.path)

@@ -28,6 +28,13 @@ if '今の覚え書き' in p:
   if 'ここで閉じて' in p: print(json.dumps({'result':'【覚えておくこと】\\n・引き継ぎ '+('夜型' if '夜型' in sf.read_text(encoding='utf-8') else '-')+'\\n【これまでの流れ】\\n・x',**u})); sys.exit()
   bad='BADMEMO' in p; print(json.dumps({'result':'こわれた' if bad else '【覚えておくこと】\\n・'+('夜型' if '夜型' in p else '-')+'\\n【これまでの流れ】\\n・x'})); sys.exit()
 if p.rstrip().endswith('本人: BOOM'): sys.exit(1)
+if p.rstrip().endswith('本人: ながれ'):
+  d=pathlib.Path('records'); assert '合計' in (d/'monthly.csv').read_text(encoding='utf-8') and '符号ミス' in (d/'problems.csv').read_text(encoding='utf-8') and 'ながれ' in ''.join(f.read_text(encoding='utf-8') for f in pathlib.Path('talks').iterdir())
+  E=lambda **k: print(json.dumps({'type':'stream_event','event':k}),flush=True)
+  E(type='message_start'); E(type='content_block_start',content_block={'type':'tool_use','name':'Grep'}); time.sleep(2)
+  E(type='message_start')
+  for x in ('とちゅう','まで'): E(type='content_block_delta',delta={'type':'text_delta','text':x})
+  time.sleep(2.5); print(json.dumps({'type':'assistant','message':{'usage':{'input_tokens':5}}})); print(json.dumps({'type':'result','result':'とちゅうまでと、おわり','usage':{'input_tokens':999}})); sys.exit()
 print(json.dumps({'result':'朝です。**q1** から' if '朝のひとことを書いて' in p else '返事です <b>x</b>\\n**太字**',**u}))""", encoding="utf-8")
 env = dict(os.environ, STUDY_CHAT_HOME=str(T), STUDY_CHAT_PORT=str(PORT), STUDY_CHAT_ORIGIN=URL[:-1], STUDY_CHAT_DATA=str(T), STUDY_CHAT_NOTE="12", STUDY_CHAT_CMD=json.dumps([sys.executable, str(fake), str(T / "prompt.txt"), str(T / "x")]), STUDY_CHAT_ROLL="100000000", PYTHONUTF8="1")
 run = lambda: subprocess.Popen([sys.executable, str(ROOT / "chat/server.py")], env=env, stdout=subprocess.DEVNULL)
@@ -107,6 +114,11 @@ try:
         cj = json.loads((T / "chat.json").read_text(encoding="utf-8")); cj["talk"]["tok"] = 10**9; (T / "chat.json").write_text(json.dumps(cj), encoding="utf-8")
         say("roll001", "まだ話す"); j = call("log")[1]; assert [m["role"] for m in j["msgs"]] == ["sys", "me", "ai"] and "長くなった" in j["msgs"][0]["text"] and len(j["talks"]) == 2, j
         p.evaluate("Chat.load()"); p.wait_for_timeout(500); assert "返事です" in ev("Chat.cfg.last.text")
+        # 書いている途中が見える → 終わったら全部
+        p.fill("#chatIn", "ながれ"); p.click("#chatSend"); p.wait_for_function("document.querySelector('#chatLive')?.textContent.includes('調べています')"); p.wait_for_function("document.querySelector('#chatLive')?.textContent==='とちゅうまで'")
+        p.wait_for_function("!document.querySelector('#chatLive') && document.querySelector('#chatList').textContent.includes('おわり')"); assert call("log")[1]["talk"]["tok"] == 5
+        ar = json.loads(Path(str(T / "prompt.txt") + ".args").read_text()); tl = ar[ar.index("--tools") + 1]; assert tl == "Read,Grep,Glob,WebSearch" and ar[ar.index("--model") + 1] == "opus", ar
+        assert call("live", key="x")[0] == 401
         p.click('[data-act="closeChat"]'); assert not errs, errs; br.close()
 finally: sp.kill()
 srv.shutdown(); print("chat ok")

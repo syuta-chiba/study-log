@@ -77,9 +77,12 @@
 
 ## 対話（Chat、2026-12-23）
 
-- アプリの中で、記録を見た Claude と話せます（本人専用）。画面は `app.js` の `Chat`（ホームのいちばん上の `Chat.card()`、`#chat`、設定の「Claude との対話」）。サーバーは VPS で動く `chat/server.py`（127.0.0.1:8793、外へは Caddy の `/study-chat/*`）で、`claude -p` を道具なしで呼びます（サブスク枠）。
+- アプリの中で、記録を見た Claude と話せます（本人専用）。画面は `app.js` の `Chat`（ホームのいちばん上の `Chat.card()`、`#chat`、設定の「Claude との対話」）。サーバーは VPS で動く `chat/server.py`（127.0.0.1:8793、外へは Caddy の `/study-chat/*`）で、`claude -p` を呼びます（サブスク枠、対話は Opus、混んでいれば Sonnet。覚え書きの書き直しは Sonnet）。
+- **自分で調べる**（2026-12-26 本人の希望。Claude Code に近づける）: 対話の Claude には Read・Grep・Glob・WebSearch だけを渡します。`--restricted` で、コマンドは動かせず、読めるのは `~/.study-chat/work/` の中だけです。話すたびに `write_files()` が、日・週・月×教材の合計、1 件ずつの記録、問題の記録、対話の原文をそこへ書き出します。**書く道具・Bash は渡さないこと**（合言葉が漏れたとき、VPS 全体に届いてしまうため）。
+- 返事の途中は `LIVE` に入り、アプリが `GET live` を約 1 秒ごとに見て出します（`Chat.watch()`）。
+- `SYSTEM` や道具を変えたら `VER` を増やすこと。会話は始めたときの決まりのまま続くためです。
 - サーバーは記録（study-data の `data.json`）を**読むだけ**です。数字は `summary()` が Python で計算して渡します。**アプリの数え方（`probs()` など）を変えたら `books_q()` も合わせること。**
-- 流れ: 送る → 先に `Sync.sync()` で今の記録を保存 → `POST ask`（すぐ 202）→ `GET log` を 2.5 秒ごとに見て返事を待つ。朝のひとことは cron が毎朝 7 時に `server.py daily`（今のトークに入る）。やり取りは `server.py push`（10 分ごと、変わったときだけ）で study-data の `chat.json` に写します。
+- 流れ: 送る → 先に `Sync.sync()` で今の記録を保存 → `POST ask`（すぐ 202）→ `GET live` で途中を見ながら待ち、終わったら `GET log`。朝のひとことは cron が毎朝 7 時に `server.py daily`（今のトークに入る）。やり取りは `server.py push`（10 分ごと、変わったときだけ）で study-data の `chat.json` に写します。
 - **トーク = Claude Code の 1 つの会話**（2026-12-25 本人の希望。Claude Code のように前の話を覚えている）: `chat.json` の `talk`（`id`、`sid` = Claude の会話の id、`tok` = 長さ）。最初の 1 回は `--session-id` で、本人について・覚え書き・記録の全部・覚え書きのあとのやり取りを渡します（`talk_turn()`）。2 回目からは `--resume` で、本人の発言と「記録の変わったところ」（`changed()`。前に渡した記録は `~/.study-chat/work/<sid>.sent`）だけ。会話が読めないとき（`--resume` が失敗）は、新しい sid で最初の形からやり直します。長くなると Claude Code が自動で要約します。発言（`msgs`）には `talk` が付きます（前の版の分は `t0`）。`GET log` は今のトークの分と、前のトークの一覧（`talks`）、`?talk=id` で前のトークを返します。
 - **新しいトーク**（画面の「トーク」→「＋ 新しいトーク」、`POST new`、`close_talk()`）: 今のトークの Claude に、覚え書きの全文を書き直してもらい（`HANDOFF`）、次のトークはその覚え書きから始めます。だめなら、やり取りから書き直す `remember()` に切りかえます。長さ（`tok`）が `ROLL`（12 万トークン）を超えたトークは、次に話すときに自動で新しくします。
 - 覚え書き（2026-12-23 本人の希望）: `memory.md`（覚えておくこと・これまでの流れ）。上の引き継ぎのほか、20 件たまるか「覚えて・忘れて」があると、返事のあとに `remember()` が（会話とは別の、その場かぎりの呼び出しで）書き直します。`chat.json` の `noted` より後の発言はまだ入っていない分で、新しい会話を始めるときはそのまま渡します。原文は消さず、3000 件を超えた分は `old.jsonl` へ。覚え書きは study-data の `memory.md` に写し、履歴で前の版に戻せます。画面の「トーク」→「覚え書きを読む」で読めます。

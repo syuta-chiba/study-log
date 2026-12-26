@@ -1496,7 +1496,7 @@ const Sync = {
    1 つのトーク = Claude Code の 1 つの会話（前の話を覚えている）。「新しいトーク」で、覚え書きに引き継いで始め直す。msgs は今のトークの分だけ */
 const CHAT_KEY = 'study-chat-v1';    // {url, key, msgs}。合言葉なので db やファイルには入れない
 const Chat = {
-  cfg: (() => { try{ return JSON.parse(localStorage.getItem(CHAT_KEY)) || {}; }catch(e){ return {}; } })(), open:false, sending:null, err:'', timer:null, sig:'',
+  cfg: (() => { try{ return JSON.parse(localStorage.getItem(CHAT_KEY)) || {}; }catch(e){ return {}; } })(), open:false, sending:null, err:'', timer:null, sig:'', live:{},
   store(){ localStorage.setItem(CHAT_KEY, JSON.stringify(this.cfg)); },
   get on(){ return !!(this.cfg.url && this.cfg.key); },
   msgs(){ return this.cfg.msgs || []; },
@@ -1512,11 +1512,21 @@ const Chat = {
     try{ const j = await this.req('log'); Object.assign(this.cfg, {msgs:j.msgs || [], memory:j.memory || '', last:j.last || null, talks:j.talks || [], busy:!!j.busy}); this.err = ''; this.store(); }
     catch(e){ this.err = e.status ? e.message : '対話のサーバーにつながりません（計測と記録は使えます）'; }
     this.draw(); if(tab === 'home' && !$('#form').classList.contains('show')) renderHome();
-    if((this.cfg.busy || this.msgs().some(m => m.wait)) && document.visibilityState === 'visible') this.timer = setTimeout(() => this.load(), this.err ? 8000 : 2500);
+    if((this.cfg.busy || this.msgs().some(m => m.wait)) && document.visibilityState === 'visible') this.timer = setTimeout(() => this.open && !this.err ? this.watch() : this.load(), this.err ? 8000 : this.open ? 700 : 2500);
+    else this.live = {};
   },
+  // 返事を書いている途中を、少しずつ出す。終わったら load() で全部を読み直す
+  async watch(){
+    clearTimeout(this.timer); let j; try{ j = await this.req('live'); }catch(e){ this.timer = setTimeout(() => this.load(), 3000); return; }
+    if(!j.busy || !this.open || document.visibilityState !== 'visible') return this.load();
+    this.live = j; const el = $('#chatLive'), box = $('#chatList');
+    if(el){ const near = box.scrollHeight - box.scrollTop - box.clientHeight < 120, h = this.liveHtml(); if(el.innerHTML !== h){ el.innerHTML = h; if(near) box.scrollTop = box.scrollHeight; } }
+    this.timer = setTimeout(() => this.watch(), 900);
+  },
+  liveHtml(){ const l = this.live; return l.text ? `<div class="tx">${this.text(l.text)}<span class="cur"></span></div>` : `<div class="tx hint">${esc(l.doing || '記録を見て考えています')}…</div>`; },
   async send(text){
     if(this.sending) return; const m = {id:Date.now().toString(36) + Math.random().toString(36).slice(2, 10), role:'me', text, at:Date.now()};
-    this.sending = m; this.err = ''; $('#chatIn').value = ''; this.draw(true);
+    this.sending = m; this.err = ''; this.live = {}; $('#chatIn').value = ''; this.draw(true);
     try{ if(Sync.cfg.token) await Promise.race([Sync.sync(), new Promise(ok => setTimeout(ok, 6000))]);     // 今の記録を見て答えてもらうため、先に保存する
       await this.req('ask', {id:m.id, text}); this.sending = null; await this.load(); }
     catch(e){ this.sending = null; this.err = e.status ? e.message : '送れませんでした（電波を確認して、もう一度送ってください）'; if(!$('#chatIn').value) $('#chatIn').value = text; this.draw(); }
@@ -1527,7 +1537,7 @@ const Chat = {
     const wait = this.cfg.busy || ms.some(m => m.wait), sig = JSON.stringify([ms, this.err]); $('#chatSend').disabled = wait; if(sig === this.sig && !bottom) return; this.sig = sig;
     const near = bottom || box.scrollHeight - box.scrollTop - box.clientHeight < 120;
     box.innerHTML = (ms.length ? ms.map(m => m.role === 'sys' ? `<div class="cm sys hint">${esc(m.text)}</div>` : `<div class="cm ${m.role}">${m.daily ? '<div class="hint">朝のひとこと</div>' : ''}<div class="tx">${this.text(m.text)}</div><div class="hint">${this.when(m.at)}</div></div>`).join('') : '<div class="note">記録を見ながら答えます。たとえば「今日は何をやればいい？」と聞いてみてください</div>')
-      + (wait && !ms.some(m => m.role === 'sys' && m.wait) ? '<div class="cm ai"><div class="tx hint">記録を見て考えています…</div></div>' : '') + (this.err ? `<div class="hint late" style="margin:8px 4px">! ${esc(this.err)}</div>` : '');
+      + (wait && !ms.some(m => m.role === 'sys' && m.wait) ? `<div class="cm ai" id="chatLive">${this.liveHtml()}</div>` : '') + (this.err ? `<div class="hint late" style="margin:8px 4px">! ${esc(this.err)}</div>` : '');
     if(near) box.scrollTop = box.scrollHeight;
   },
   // ホームのいちばん上: いちばん新しい Claude の言葉
