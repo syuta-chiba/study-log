@@ -92,7 +92,7 @@ with sync_playwright() as pw:
     p.click('.bookbtns button >> nth=1'); p.click('.swgo'); p.click('[data-act="closeSw"]'); assert ev("db.sw.book") == "n2"
     assert p.locator('.subjbtns .pl').all_inner_texts() == ["▶", "▶"], "教材のタイマーは科目ボタンを計測中にしない"
     ev("()=>{db.sw=null; save(); renderAll()}"); p.click('.subjbtns button >> nth=1'); p.click('.swgo'); r = ev("db.sw"); assert r["sub"] == "e" and "book" not in r
-    assert "英語" in p.inner_text('#swBook'); p.click('.swgo'); p.click('.swreset'); assert ev("db.sw") is None; p.click('[data-act="closeSw"]')
+    assert "英語" in p.inner_text('#swBook'); p.click('.swgo'); p.click('[data-act="swReset"]'); assert ev("db.sw") is None; p.click('[data-act="closeSw"]')
 
     # 6. 計測中の教材を消しても壊れない
     ev("()=>{swSel={sub:'e',book:'n0'}; swStart(); db.sw.acc=300000; db.books=db.books.filter(b=>b.id!=='n0'); renderAll()}"); clean()

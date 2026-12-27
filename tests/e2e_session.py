@@ -11,7 +11,7 @@ URL = f"http://127.0.0.1:{srv.server_address[1]}/"
 with sync_playwright() as pw:
     br = pw.chromium.launch(); c = br.new_context(viewport={"width": 390, "height": 844}, service_workers="block"); c.set_default_timeout(5000)
     c.route("**/*", lambda r: r.continue_() if r.request.url.startswith(URL) else r.abort())
-    p = c.new_page(); errs = []; p.on("pageerror", lambda e: errs.append(str(e))); p.on("dialog", lambda d: d.accept()); p.goto(URL + "index.html")
+    p = c.new_page(); errs = []; p.on("pageerror", lambda e: errs.append(str(e))); DLG = []; p.on("dialog", lambda d: (DLG.append(d.message), d.accept())); p.goto(URL + "index.html")
     ev = lambda js, a=None: p.evaluate(js, a)
     # 時計を手で進める（昼の 12 時から）
     ev("""()=>{ const D=new Date(); D.setHours(12,0,0,0); window.NOW=D.getTime(); Date.now=()=>window.NOW; }""")
@@ -31,10 +31,11 @@ with sync_playwright() as pw:
     p.click('#sbar'); go(3); assert not ev("db.sw") and watch() == "00:00:00" and p.is_disabled('#swDone') and p.is_disabled('.swreset')
     p.click('.swpick'); shot("pick"); p.click('#form [data-book="f"]'); assert not ev("db.sw") and "Focus Gold" in p.inner_text('.swpick'); shot("ready")
     p.click('.swgo'); go(10); assert watch() == "00:10:00" and p.is_disabled('.swreset'); shot("run")
-    p.click('.swgo'); go(30); assert watch() == "00:10:00" and "再開" in p.inner_text('.swgo') and ev("db.log.length") == 0, "止めても記録に入らない"; shot("paused")
+    p.click('.swgo'); go(30); assert watch() == "00:10:00" and p.inner_text('.swgo') == "記録する" and "再開" in p.inner_text('.swsub') and ev("db.log.length") == 0, "止めても記録に入らない"; shot("paused")
+    p.click('.swgo'); assert minutes() == 10 and ev("db.log.length") == 0, "一時停止中の大きいボタンは「記録する」（手動入力の画面へ）"; p.click('#sw [data-k="sw"]')
     close(); assert clock() == "10:00" and "一時停止中" in bar() and "今日 0分" in bar(); shot("bar")
     keep = ev("NOW"); p.reload(); ev("n=>{ window.NOW=n; Date.now=()=>window.NOW; renderAll(); }", keep); assert clock() == "10:00", "開き直しても残る"
-    ev("ACT.openSw()"); p.click('.swgo'); go(24.7)
+    ev("ACT.openSw()"); p.click('.swsub [data-act="swGo"]'); go(24.7)
     # 完了 → 時間（秒は切り捨て）を直す → 記録
     p.click('#swDone'); assert minutes() == 34 and ev("db.log.length") == 0 and "00:34:42" in p.inner_text('#sw')
     for n in ("5", "-1", "-1"): p.click(f'[data-act="swAdd"][data-n="{n}"]')
@@ -47,7 +48,7 @@ with sync_playwright() as pw:
     p.click('#sbar'); p.click('.swgo'); go(2); p.click('#swDone'); p.click('[data-act="swAdd"][data-n="5"]'); p.click('#swDone'); l = ev("db.log.at(-1)"); assert l["ms"] == 420000 and l["d"] + l["ms"] == ev("NOW")
     # 1 分に届かないときは、そのままでは記録しない / リセット
     p.click('#sbar'); p.click('.swgo'); go(0.5); p.click('#swDone'); p.click('#swDone'); assert "1 分以上" in toast() and ev("db.log.length") == 2 and p.is_visible('#sw')
-    p.click('#sw [data-k="sw"]'); assert watch() == "00:00:30"; p.click('.swreset'); assert not ev("db.sw") and watch() == "00:00:00" and ev("db.log.length") == 2
+    p.click('#sw [data-k="sw"]'); assert watch() == "00:00:30"; p.click('[data-act="swReset"]'); assert "よろしいですか" in DLG[-1], "リセットは確かめてから"; assert not ev("db.sw") and watch() == "00:00:00" and ev("db.log.length") == 2
     # 手動入力
     p.click('#sw [data-k="rec"]'); assert minutes() == 0; p.click('.swpick'); p.click('#form [data-sub="e"]:not([data-book])'); p.select_option('#swH', '1'); p.select_option('#swM', '30'); shot("manual")
     p.fill('#swT', '23:59'); p.click('#swDone'); assert "今より先" in toast(); p.fill('#swT', '09:05'); p.click('#swDone')

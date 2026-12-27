@@ -260,9 +260,12 @@ function renderSw(){
   if(!rec){ $('#swBody').innerHTML = pick + `<div class="watch${on ? ' on' : ''}" data-live="sw">${hms(swMs())}</div>
     ${mb ? `<button class="btn swq" data-act="openRun">${esc(labOf(mb, mid))} ${r ? (r.read ? 'を読み中' : 'を計測中') : elapsedOf(mb, mid) ? 'のつづき' : mid.read ? 'から読む' : 'から始める'} ${r || elapsedOf(mb, mid) ? `<b${r ? ' data-live="rq"' : ''}>${fmt(elapsedOf(mb, mid))}</b> ` : ''}›</button>` : ''}
     ${swSecs()}
-    <button class="btn swgo${on ? ' on' : ''}" data-act="swGo">${on ? '一時停止' : w ? '再開' : 'スタート'}</button>
-    <button class="btn swreset" data-act="swReset"${w && !on ? '' : ' disabled'}>リセット</button>
-    <div class="hint swst">終わったら、右上の「完了」から記録します</div>`; return; }
+    ${w && !on ? `<button class="btn swgo" data-act="swDone">記録する</button>
+    <div class="swsub"><button class="btn swreset" data-act="swGo">再開</button><button class="btn swreset" data-act="swReset">リセット</button></div>
+    <div class="hint swst">「記録する」で、時間を確かめてから記録します</div>`      // 一時停止中は、記録するのがふつう（2026-12-27 本人の希望）
+    : `<button class="btn swgo${on ? ' on' : ''}" data-act="swGo">${on ? '一時停止' : 'スタート'}</button>
+    <button class="btn swreset" data-act="swReset" disabled>リセット</button>
+    <div class="hint swst">終わったら、右上の「完了」から記録します</div>`}`; return; }
   const min = swFrom ? Math.min(1440, Math.floor(swMs() / 60000)) : 0, at = swFrom ? w.ss : now, opt = n => Array.from({length:n + 1}, (_, i) => `<option>${i}</option>`).join('');
   $('#swBody').innerHTML = pick + `<div class="rows swrec">
       <div class="rowi"><input type="date" id="swD" value="${dayKey(at)}"><input type="time" id="swT" value="${hhmm(at)}"><button class="btn sm" data-act="swNow">現時刻</button></div>
