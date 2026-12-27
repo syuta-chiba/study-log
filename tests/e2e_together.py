@@ -29,7 +29,7 @@ with sync_playwright() as pw:
     # 問題を計っても、勉強時間には入らない。勉強時間の記録を消しても、問題の時間は残る
     ev("()=>{ const b=db.books[0]; startQ(b,0,'q1'); db.running.start-=300000; stopQ(); save(); bookId=null; tab='log'; renderAll(); }")
     assert "10分" in p.inner_text('.btimes .sum') and ev("db.log.length===1 && db.books[0].rounds[0].items.q1.t>=300000")
-    p.click('[data-act="openRecs"] >> nth=0'); p.click('#recs [data-act="editRec"]'); p.click('#form .fdel')
+    p.click('#v-log [data-act="openRecs"] >> nth=0'); p.click('#recs [data-act="editRec"]'); p.click('#form .fdel')
     assert ev("db.log.length===0 && db.books[0].rounds[0].items.q1.t>=300000"); p.click('[data-act="undoRec"]')
     # 一覧で教材なしに変える → 教材ごとの一覧も変わる
     p.click('#recs [data-act="editRec"]'); p.select_option('#form [data-i="1"]', ''); p.click('[data-f="ok"]')

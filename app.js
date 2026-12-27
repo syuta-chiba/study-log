@@ -1042,7 +1042,12 @@ const ACT = {
     if(swFrom && dayKey(db.sw.ss) === date && hhmm(db.sw.ss) === time) at = db.sw.ss;
     if(at + ms > now) at = Math.max(kd(date).getTime(), now - ms);      // 終わりが今より先になるときは、いま終わったことにする（日付は変えない）
     db.log.push({d:at, ms, sub:b ? b.subjectId : x.sub, ...(b ? {book:b.id} : {}), ...(swFrom ? {} : {manual:1, hm:1}), ...(note ? {note} : {})});
-    if(swFrom) db.sw = null; swOpen = false; save(); renderAll(); toast(`${swName(x)} ${fmtH(ms)} を記録しました`); },
+    if(swFrom) db.sw = null; swOpen = false; save();
+    // 記録したら、ホームの「さいきんの記録」へ移って、入ったことを見せる（2026-12-27 本人の希望）
+    leaveQ(); tab = 'home'; bookId = null; openQ = null; anaOpen = false; recOpen = false; Chat.open = false; renderAll(); Chat.draw();
+    const e = $('#v-home .hrec[data-i="' + (db.log.length - 1) + '"]');
+    if(e){ e.scrollIntoView({block:'center'}); e.classList.add('flash'); setTimeout(() => e.classList.remove('flash'), 2400); } else window.scrollTo(0, 0);
+    toast(`${swName(x)} ${fmtH(ms)} を記録しました`); },
   pickRun(){ if(swLocked()) return; const rec = recentBooks(4), bs = rec.concat(db.books.filter(b => !rec.includes(b)));
     const btn = (sub, b) => `<button class="subjbtn" data-act="pickTo" data-sub="${sub}"${b ? ` data-book="${b.id}"` : ''}>${dot(sub)}<span class="nm">${esc(b ? b.name : subName(sub))}</span></button>`;
     openSheet(`<h3>何を勉強しますか？</h3>${bs.length ? `<div class="hint" style="margin:0 4px 6px">教材</div><div class="bookbtns">${bs.map(b => btn(b.subjectId, b)).join('')}</div>` : ''}

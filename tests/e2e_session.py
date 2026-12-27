@@ -44,6 +44,7 @@ with sync_playwright() as pw:
     ev("ACT.openSw()"); p.click('#swDone'); p.click('[data-act="swAdd"][data-n="5"]'); [p.click('[data-act="swAdd"][data-n="-1"]') for _ in range(2)]; p.fill('#swNote', '置換積分'); p.click('#swDone')
     L = ev("db.log"); assert len(L) == 1 and L[0]["ms"] == 37 * 60000 and L[0]["book"] == "f" and L[0]["note"] == '置換積分' and "manual" not in L[0], L
     assert "Focus Gold 数学III 37分 を記録しました" in toast() and not ev("db.sw") and "今日 37分" in bar() and not p.is_visible('#sw')
+    assert ev("tab") == 'home' and p.locator('#v-home .hrec.flash').count() == 1 and "37分" in p.inner_text('#v-home .hrec.flash'), "記録したら、ホームのさいきんの記録へ"
     # 終わりが今より先になる分は、始まりを前にずらす
     p.click('#sbar'); p.click('.swgo'); go(2); p.click('#swDone'); p.click('[data-act="swAdd"][data-n="5"]'); p.click('#swDone'); l = ev("db.log.at(-1)"); assert l["ms"] == 420000 and l["d"] + l["ms"] == ev("NOW")
     # 1 分に届かないときは、そのままでは記録しない / リセット
@@ -121,6 +122,9 @@ with sync_playwright() as pw:
     ev("()=>{ bookId=openQ=null; tab='log'; renderAll(); }"); p.click('#v-log [data-act="openRecs"] >> nth=0'); assert p.locator('.rec').count() == n and "置換積分" in p.inner_text('#recList'); shot("recs"); p.click('[data-act="closeRecs"]')
     # 前の版で計測中のまま新しくなったとき
     assert ev("""()=>{ const T=Date.now(), o=JSON.parse(JSON.stringify(db)); delete o.sw; o.running={type:'free',sub:'m',book:'f',start:T-3e5}; db=migrate(o); save(); renderAll(); return [fmt(swMs()), db.running, db.sw.book]; }""") == ["5:00", None, "f"]
+    ev("()=>{db.sw=null; db.running=null; save(); renderAll()}")
+    ev("()=>{ ACT.openBook({id:'f'}); ACT.openQ({q:unitIds(B('f'))[0]}); ACT.toggleQ(); }"); go(3); ev("()=>{ ACT.stopAll(); ACT.openSw(); }"); p.click('#swDone'); p.click('#swDone')
+    assert ev("tab === 'home' && !bookId && !openQ && !db.running") and not p.is_visible('#detail') and p.locator('#v-home .hrec.flash').count() == 1, "問題の画面から記録しても、ホームへ"
     assert ev("document.documentElement.scrollWidth") <= 390 and not errs, errs
     br.close()
 srv.shutdown(); print("session ok")

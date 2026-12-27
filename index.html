@@ -294,6 +294,7 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 .toast{position:fixed; z-index:40; left:50%; bottom:140px; transform:translateX(-50%); background:rgba(0,0,0,.8); color:#fff;
   padding:10px 16px; border-radius:20px; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; text-align:center}
 .toast.show{opacity:1}
+@keyframes flash{0%,60%{box-shadow:0 0 0 3px var(--run)}100%{box-shadow:0 0 0 3px transparent}} .hrec.flash{animation:flash 2.4s ease-out}
 </style>
 </head>
 <body>
@@ -394,6 +395,6 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 <div class="toast" id="toast"></div>
 <input type="file" id="bkFile" accept=".json,application/json" style="display:none">
 
-<script src="app.js?v=20261227154822" id="appjs"></script>
+<script src="app.js?v=20261227155126" id="appjs"></script>
 </body>
 </html>
