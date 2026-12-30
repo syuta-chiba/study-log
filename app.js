@@ -308,7 +308,7 @@ function renderHome(){
   if(db.goalMin){ const p = Math.min(100, Math.round(todayMs / (db.goalMin * 60000) * 100));
     h += `<div class="meter${p >= 100 ? ' done' : ''}"><i style="width:${p}%"></i></div>
       <div class="hint">目標 ${fmtH(db.goalMin*60000)} ・ ${p >= 100 ? '<span class="ok">✓ 達成</span>' : p + '%'}</div>`; }
-  else h += '<div class="hint"><a href="#" data-act="editGoal">1日の目標時間を決める</a></div>';
+  // 目標がないときは、決めるリンクも出さない（2026-12-30 本人の希望。決めるのは設定から）
   const subsToday = db.subjects.filter(s => (m[t] || {})[s.id] > 0);
   if(subsToday.length) h += '<div style="margin-top:6px">' + subsToday.map(s =>
     `<div style="display:flex; justify-content:space-between">${'<span>' + dot(s.id) + esc(s.name) + '</span>'}<span class="hint" style="font-size:14px">${fmtH(m[t][s.id])}</span></div>`).join('') + '</div>';
