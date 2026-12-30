@@ -286,9 +286,13 @@ function setMin(n){ n = Math.max(0, Math.min(1440, n)); $('#swH').value = Math.f
 // ホームの「さいきんの記録」（スタプラのタイムラインと同じ形）。1 分未満のものと、前の版の時間の直しは出さない
 function homeRecs(){
   const rs = db.log.map((l, i) => ({l, i})).filter(x => !x.l.fix && x.l.ms >= 60000).sort((a, b) => b.l.d - a.l.d).slice(0, 3); if(!rs.length) return '';
-  return '<h2>さいきんの記録</h2><div class="hrecs">' + rs.map(({l, i}) => { const b = recBook(l), k = dayKey(l.d);
-    return `<button class="hrec" data-act="editRec" data-i="${i}">${coverHtml(b)}<span class="r"><span class="nm">${dot(l.sub)}${esc(b ? b.name : subName(l.sub))}</span><b>${fmtH(l.ms)}</b><span class="tm">${k === today() ? '今日' : dayLabel(k)}${recNoTime(l) ? '' : ' ' + hhmm(l.d)}</span>${l.note ? `<span class="nt">${esc(l.note)}</span>` : ''}</span></button>`; }).join('')
-    + '</div><button class="btn wide" data-act="openRecs">すべての記録を見る</button>';
+  // 日ごとにまとめて、見出し（日付とその日の合計）を付ける（2026-12-30 本人の希望）
+  const days = []; rs.forEach(x => { const k = dayKey(x.l.d), g = days.at(-1); if(g && g.k === k) g.rs.push(x); else days.push({k, rs:[x]}); });
+  const y = dayKey(Date.now() - 864e5), tot = k => db.log.reduce((a, l) => a + (dayKey(l.d) === k ? l.ms : 0), 0);
+  return '<h2>さいきんの記録</h2>' + days.map(g => `<div class="hday"><span>${g.k === today() ? '今日 ' : g.k === y ? '昨日 ' : ''}${dayLabel(g.k)}</span><span>合計 <b>${fmtH(tot(g.k))}</b></span></div><div class="hrecs">`
+    + g.rs.map(({l, i}) => { const b = recBook(l);
+    return `<button class="hrec" data-act="editRec" data-i="${i}">${coverHtml(b)}<span class="r"><span class="nm">${dot(l.sub)}${esc(b ? b.name : subName(l.sub))}</span><b>${fmtH(l.ms)}</b>${recNoTime(l) ? '' : `<span class="tm">${hhmm(l.d)}</span>`}${l.note ? `<span class="nt">${esc(l.note)}</span>` : ''}</span></button>`; }).join('') + '</div>').join('')
+    + '<button class="btn wide" data-act="openRecs">すべての記録を見る</button>';
 }
 function renderHome(){
   const t = today(), m = studyByDay();
