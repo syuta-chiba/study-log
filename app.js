@@ -1239,7 +1239,8 @@ const ACT = {
     const v = await p; if(!v) return; const w = when(v); if(!w) return;
     db.log.push({d:w.d, ms:w.ms, sub:v.sub, ...(v.book ? {book:v.book} : {}), manual:1, ...(w.hm ? {hm:1} : {})}); hideUndo(); save(); renderAll(); toast('追加しました'); },
   // 1件ずつの記録
-  openRecs(d){ recOpen = true; recTop = d.k || null; recN = REC_PAGE; recSig = null; renderAll(); $('#recs').scrollTo(0, 0); },
+  openRecs(d){ tab = 'log'; recOpen = true;      // ホームからも開く（一覧は記録タブの上に重ねる）
+    recTop = d.k || null; recN = REC_PAGE; recSig = null; renderAll(); $('#recs').scrollTo(0, 0); },
   closeRecs(){ recOpen = false; recSig = null; $('#recList').innerHTML = ''; hideUndo(); renderAll(); },
   olderRecs(){ recN += REC_PAGE; renderAll(); },
   newerRecs(){ const days = recDays(), L = $('#recs'), h0 = L.scrollHeight, y = L.scrollTop; let i = recStart(days), n = 0;

@@ -117,6 +117,7 @@ with sync_playwright() as pw:
     ev("()=>{ stopQ(); db.sw=null; ACT.openSw({book:'f'}); }"); assert "問題の一覧" in p.inner_text('.swsecs'); ev("ACT.openSw({sub:'e'})"); assert p.locator('.swsecs').count() == 0; close()
     # ホームに、さいきんの記録が 1時間30分 のように出る。1 分未満は出さない。押すと直せる
     ev("()=>{ db.log.push({d:NOW,ms:3000,sub:'m',book:'f'},{d:NOW,ms:92*60000,sub:'m',book:'g',note:'区分求積法'}); bookId=openQ=null; tab='home'; renderAll(); }"); t = p.locator('.hrec').all_inner_texts(); assert "1時間32分" in t[0] and "青い問題集" in t[0] and "区分求積法" in t[0] and not any("\n0分" in x for x in t) and len(t) == 3, t
+    p.click('#v-home [data-act="openRecs"]'); assert p.is_visible('#recs') and ev("tab") == 'log', "ホームの「すべての記録を見る」で一覧が開く"; p.click('#tabs [data-tab="home"]'); assert not p.is_visible('#recs')
     # 日ごとに見出し（今日・昨日・日付と、その日の合計）でまとめる
     hd = p.locator('#v-home .hday').all_inner_texts(); assert hd[0].startswith("今日") and "合計" in hd[0] and len(hd) == ev("new Set(db.log.filter(l=>!l.fix&&l.ms>=60000).sort((a,b)=>b.d-a.d).slice(0,3).map(l=>dayKey(l.d))).size"), hd
     p.click('.hrec >> nth=0'); assert "記録を直す" in p.inner_text('#form'); p.locator('#form button', has_text='やめる').or_(p.locator('#form button', has_text='キャンセル')).first.click(); ev("()=>{ db.log.splice(-2); save(); renderAll(); }")
