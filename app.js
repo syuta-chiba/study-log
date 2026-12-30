@@ -574,6 +574,9 @@ function renderAna(){
 
 /* ---------- 記録（勉強時間） ---------- */
 let chartUnit = 'd', chartBack = 0, chartSel = null, weeksShown = 8;
+// 記録タブの「科目ごと」「日別」の表は、はじめはたたんでおき、見出しを押すと開く（2026-12-30 本人の希望）
+const logFold = {sub:false, day:false};
+const foldHead = (k, name) => `<h2 class="fold${logFold[k] ? ' open' : ''}" data-act="fold" data-k="${k}" role="button" aria-expanded="${logFold[k]}">${name}<span class="chev">›</span></h2>`;
 function renderLog(){
   const m = studyByDay(), t = today(), ws = weekStart(t), ms = t.slice(0, 8) + '01';
   let h = '<h1 class="ttl">勉強時間の記録</h1><div class="cards">';
@@ -596,15 +599,16 @@ function renderLog(){
   }
   // 科目ごと
   if(db.subjects.length){
-    h += '<h2>科目ごと</h2><table><tr><th>科目</th><th>今日</th><th>今週</th><th>今月</th><th>これまで</th></tr>';
+    h += foldHead('sub', '科目ごと');
+    if(logFold.sub){ h += '<table><tr><th>科目</th><th>今日</th><th>今週</th><th>今月</th><th>これまで</th></tr>';
     db.subjects.forEach(s => h += `<tr><td>${dot(s.id)}${esc(s.name)}</td><td>${fmtH(rangeTotal(m, t, t, s.id))}</td><td>${fmtH(rangeTotal(m, ws, t, s.id))}</td><td>${fmtH(rangeTotal(m, ms, t, s.id))}</td><td>${fmtH(rangeTotal(m, '0000', t, s.id))}</td></tr>`);
-    h += '</table>';
+    h += '</table>'; }
   }
   // 日別（表）。日をタップすると、その日の記録を 1 件ずつ見る
   const dk = Object.keys(m).filter(k => sumObj(m[k]) > 0).sort().reverse();
-  h += '<h2>日別</h2>';
+  h += foldHead('day', '日別');
   if(db.log.length) h += '<button class="btn wide" style="margin:0 0 8px" data-act="openRecs">1件ずつの記録を見る（直す・消す）</button>';
-  h += dk.length ? '<table class="days"><tr><th>日付</th><th>合計</th><th style="text-align:left">内訳</th><th></th></tr>' + dk.map(k =>
+  if(logFold.day) h += dk.length ? '<table class="days"><tr><th>日付</th><th>合計</th><th style="text-align:left">内訳</th><th></th></tr>' + dk.map(k =>
     `<tr data-act="openRecs" data-k="${k}"><td>${dayLabel(k)}</td><td>${fmtH(sumObj(m[k]))}</td><td class="wrap">${Object.entries(m[k]).filter(([, v]) => v >= 60000).map(([id, v]) => esc(subName(id)) + ' ' + fmtH(v)).join('、')}</td><td class="go">›</td></tr>`).join('') + '</table>'
     : '<div class="note empty">まだ記録がありません</div>';
   h += '<button class="btn wide" data-act="addManual">＋ 勉強時間を手で追加</button>';
@@ -1209,6 +1213,7 @@ const ACT = {
       {check:v => { const ok = [v.h, v.m].every(x => x === null || (Number.isInteger(x) && x >= 0)) && (v.h || 0) * 60 + (v.m || 0) <= 168 * 60; if(!ok) toast('時間と分を数字で入れてください（168時間まで）'); return ok; }});
     if(!v) return; setWeekGoal((v.h || 0) * 60 + (v.m || 0)); save(); renderAll(); },
   showWeeks(){ tab = 'log'; renderAll(); const e = $('#weeks'); if(e) e.scrollIntoView(); },
+  fold(d){ logFold[d.k] = !logFold[d.k]; renderAll(); },
   moreWeeks(){ weeksShown += 26; renderAll(); },
   async addManual(){ if(!db.subjects.length) return toast('先に科目を登録してください');
     const sub0 = db.subjects[0].id, num = x => x === null ? 0 : Number.isInteger(x) && x >= 0 ? x : NaN;

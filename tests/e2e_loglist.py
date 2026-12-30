@@ -81,7 +81,7 @@ with sync_playwright() as pw:
     # 直しの行は見るだけ
     row(p, 8); assert "ここでは変えられません" in p.inner_text('#form') and p.locator('#form input, #form select').count() == 0; shot(p, "fix-light"); p.click('[data-sheet="close"]')
     # 日別の日をタップすると、その日から出る
-    p.click('[data-act="closeRecs"]'); p.click('table.days tr[data-k] >> nth=1')
+    p.click('[data-act="closeRecs"]'); assert not p.is_visible('table.days'), "日別ははじめはたたむ"; p.click('h2.fold[data-k="day"]'); p.click('table.days tr[data-k] >> nth=1')
     assert p.get_attribute('.recday >> nth=0', 'data-k') == day(2); p.click('[data-act="newerRecs"]'); assert p.locator('.recday').count() == 2
 
     # 2. 前の版の問題の記録: 直しても消しても、問題の時間と印は変わらない
@@ -146,13 +146,13 @@ with sync_playwright() as pw:
     assert ev(p, "sumObj(Object.fromEntries(Object.entries(studyByDay()).map(([k,o])=>[k,sumObj(o)])))") == tot * 1000 - x, "日別の合計とも合う"
     p.click('[data-act="undoRec"]'); assert total(p) == tot and T(p, "one", 0, "s1") == t1
     # 古い日から開いて、新しいほうへ戻る（見ている所は動かない）
-    p.click('[data-act="closeRecs"]'); p.click(f'table.days tr[data-k="{day(100)}"]'); assert p.get_attribute('.recday >> nth=0', 'data-k') == day(100) and p.locator('.rec').count() == 100
+    p.click('[data-act="closeRecs"]'); p.is_visible('table.days') or p.click('h2.fold[data-k="day"]'); p.click(f'table.days tr[data-k="{day(100)}"]'); assert p.get_attribute('.recday >> nth=0', 'data-k') == day(100) and p.locator('.rec').count() == 100
     pos = f"$('.recday[data-k=\"{day(101)}\"]').getBoundingClientRect().top"; y = ev(p, pos); p.click('[data-act="newerRecs"]'); y2 = ev(p, pos)
     assert p.get_attribute('.recday >> nth=0', 'data-k') == day(90) and p.locator('.rec').count() == 200 and abs(y - y2) < 60, (y, y2)
     p.reload(); assert total(p) == tot and ev(p, "$('#recs').classList.contains('show')") is False
 
     # 7. 暗い画面（写真用）
-    q = device(base(), "dark"); shot(q, "log-dark-top"); q.locator('table.days').scroll_into_view_if_needed(); shot(q, "log-dark")
+    q = device(base(), "dark"); shot(q, "log-dark-top"); q.click('h2.fold[data-k="day"]'); q.locator('table.days').scroll_into_view_if_needed(); shot(q, "log-dark")
     q.click('#v-log [data-act="openRecs"] >> nth=0'); shot(q, "list-dark"); q.click('.rec[data-i="6"]'); shot(q, "edit-free-dark"); q.click('#form [data-f="cancel"]')
     q.click('.rec[data-i="2"]'); shot(q, "edit-q-dark"); q.click('#form [data-f="del"]'); shot(q, "undo-dark"); q.click('#recs [data-act="addManual"]'); shot(q, "add-dark")
     for z in (p, q): assert not z.errs, z.errs
