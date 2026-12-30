@@ -299,10 +299,9 @@ function renderHome(){
   let h = '<h1 class="ttl">勉強管理</h1>' + Chat.card();
   // 試験までの日数
   const ex = db.exams.filter(e => daysBetween(t, e.date) >= 0).sort((a, b) => a.date < b.date ? -1 : 1);
-  h += '<h2>試験まで</h2>';
-  if(ex.length) h += '<div class="cards">' + ex.map(e => { const d = daysBetween(t, e.date);
+  // 試験日がないときは出さない（2026-12-30 本人の希望。登録は設定から）
+  if(ex.length) h += '<h2>試験まで</h2><div class="cards">' + ex.map(e => { const d = daysBetween(t, e.date);
     return `<div class="card" data-act="editExam" data-id="${e.id}"><div class="k">${esc(e.name)}（${md(e.date)}）</div><div class="v">${d === 0 ? '今日' : `あと ${d}<small> 日</small>`}</div></div>`; }).join('') + '</div>';
-  else h += `<div class="note">試験日を登録すると、残りの日数が出ます<button class="btn wide" data-act="addExam">試験日を登録</button></div>`;
   // 今日の勉強時間
   const todayMs = rangeTotal(m, t, t);
   h += '<h2>今日の勉強時間</h2><div class="note"><div class="big">' + fmtH(todayMs) + '</div>';
