@@ -97,7 +97,7 @@ with sync_playwright() as pw:
         if(b.rounds[0].items[q].t!==want[q]) bad+=1000; const off=swMs()-a0-(NOW-n0); min=Math.min(min,off); max=Math.max(max,off); }
       if(!db.sw.run) swStart(); startQ(b,0,'例題3'); bookId='f'; openQ='例題3'; NOW+=333; setQTime(60); NOW+=451; startQ(b,0,'例題3'); NOW+=77; const t=()=>[swMs()%1000, elapsedQ(b,0,'例題3')%1000]; const al=t();
       const out=[bad, min, max, al[0]===al[1]]; NOW=n0; db=JSON.parse(keep); bookId='f'; openQ='例題2'; save(); renderAll(); return out; }''')
-    assert r[0] == 0 and r[1] >= 0 and r[2] < 1000 and r[3], r
+    assert r[0] == 0 and r[1] > -1000 and r[2] < 1000 and r[3], r      # 時計は本当の時間と 1 秒未満しかずれない（問題とそろえるため、少し短くなることもある）
     # 科目だけの時計の中でもはかれる。別の教材の時計が残っていたら、先に記録してもらう
     ev("()=>{ db.sw={ss:NOW,sub:'m',acc:0,run:NOW}; renderAll(); }"); p.click('#startQ'); assert ev("!!db.running && !db.sw.book"); p.click('#startQ')
     ev("()=>{ db.sw={ss:NOW,sub:'m',book:'g',acc:600000,run:0}; renderAll(); }"); t0 = IT('例題2'); p.click('#startQ'); assert not ev("db.running") and p.is_visible('#sw') and "残っています" in toast() and ev("[db.sw.book,db.sw.acc,db.sw.run]") == ["g", 600000, 0] and IT('例題2') == t0
