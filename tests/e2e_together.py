@@ -28,12 +28,12 @@ with sync_playwright() as pw:
     ev("ACT.openSw()"); p.click('#swDone'); p.click('#swDone'); assert ev("!db.sw && db.log.length===1 && db.log[0].book===db.books[0].id && !db.log[0].q")
     # 問題を計っても、勉強時間には入らない。勉強時間の記録を消しても、問題の時間は残る
     ev("()=>{ const b=db.books[0]; startQ(b,0,'q1'); db.running.start-=300000; stopQ(); save(); bookId=null; tab='log'; renderAll(); }")
-    assert "10分" in p.inner_text('.btimes .sum') and ev("db.log.length===1 && db.books[0].rounds[0].items.q1.t>=300000")
+    assert ev("fmtHs(bookRows('0000',today()).total)") == "10分" and ev("db.log.length===1 && db.books[0].rounds[0].items.q1.t>=300000")
     p.click('#v-log [data-act="openRecs"] >> nth=0'); p.click('#recs [data-act="editRec"]'); p.click('#form .fdel')
     assert ev("db.log.length===0 && db.books[0].rounds[0].items.q1.t>=300000"); p.click('[data-act="undoRec"]')
     # 一覧で教材なしに変える → 教材ごとの一覧も変わる
     p.click('#recs [data-act="editRec"]'); p.select_option('#form [data-i="1"]', ''); p.click('[data-f="ok"]')
-    p.click('[data-act="closeRecs"]'); assert "教材なし" in p.inner_text('.btimes') and "過去問" not in p.inner_text('.btimes')
+    p.click('[data-act="closeRecs"]'); assert "教材なし" in ev("bookRows('0000',today()).rows.map(x=>x.b?x.b.name:'教材なし').join(' ')") and "過去問" not in ev("bookRows('0000',today()).rows.map(x=>x.b?x.b.name:'教材なし').join(' ')")
     # 計っている教材を消しても、時間は科目に残る
     ev("()=>{ swSel={sub:'m',book:db.books[0].id}; swStart(); db.sw.acc=120000; db.books=[]; tab='home'; renderAll(); }"); p.click('#sbar'); p.click('#swDone'); p.click('#swDone')
     assert ev("db.log.length===2 && db.log[1].sub==='m' && !('book' in db.log[1])")

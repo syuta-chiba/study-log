@@ -37,10 +37,12 @@ with sync_playwright() as pw:
     def go(tab): ev("t=>{bookId=null; openQ=null; tab=t; renderAll()}", tab)
     def clean(sel="body"):
         t = p.inner_text(sel); assert not any(x in t for x in ("NaN", "Infinity", "undefined")), t
-    rows = lambda: [[x.locator('.n').inner_text().split("\n")[0], x.locator('.tm').inner_text(), x.locator('b').last.inner_text()] for x in p.locator('.bt:not(.sum)').all()]
+    # 教材ごとの勉強時間（記録タブの欄は 2026-12-30 に消した。数え方 bookRows はグラフの棒・まとめで使う）
+    R = lambda k: ev("k=>{ const t=today(), a={week:weekStart(t),month:t.slice(0,8)+'01',all:'0000'}[k], r=bookRows(a,t); return {rows:r.rows.map(x=>[x.b?x.b.name:'教材なし', fmtHs(x.ms), x.p]), total:fmtHs(r.total), diff:r.total-r.net}; }", k)
+    rows = lambda k='month': R(k)['rows']
 
     # 1. 記録がまったくないとき
-    go("log"); assert "今月の勉強の記録は、まだありません" in p.inner_text('#v-log'); go("home"); clean()
+    go("log"); assert R("month")["rows"] == []; go("home"); clean()
     assert p.locator('.bookbtns').count() == 0
 
     # 2. 集計（今月 / 今週 / これまで）
@@ -48,10 +50,9 @@ with sync_playwright() as pw:
     want = [["2時間0分", "50%"], ["1時間0分", "25%"], ["1時間0分", "25%"]]
     got = rows(); assert [x[1:] for x in got] == want, got
     assert got[0][0].startswith("青い問題集") and got[1][0].startswith("単語カード <b>&") and got[2][0] == "教材なし", got
-    assert "4時間0分" in p.inner_text('.bt.sum') and "ちがいます" in p.inner_text('#v-log'), "マイナスの教材は出さず、断りを出す"
-    assert p.locator('.bt .bar').first.evaluate("e=>getComputedStyle(e).backgroundColor") == ev("()=>{const d=document.createElement('i'); d.style.color='var(--c1)'; document.body.append(d); const c=getComputedStyle(d).color; d.remove(); return c}"), "科目の色"
+    assert R('month')['total'] == "4時間0分" and R('month')['diff'] >= 60000, "マイナスの教材は出さない"
     hs = ev("[...document.querySelectorAll('#v-log h2')].map(x=>x.firstChild.textContent.trim())")
-    i = hs.index("教材ごとの勉強時間"); assert hs[i - 1] == "勉強時間のグラフ" and hs[i + 1] == "週ごとの目標と結果", hs
+    assert "教材ごとの勉強時間" not in hs and hs.index("勉強時間のグラフ") + 1 == hs.index("週ごとの目標と結果"), hs
     # スタプラと同じ棒グラフ: 7 本ずつ、日・週・月、前の期間へ。棒の合計は記録と同じ
     for u, step in (("d", 1), ("w", 7), ("m", 0)):
         p.click(f'[data-act="chartUnit"][data-k="{u}"]'); assert p.locator('.chart .col').count() == 7
@@ -63,10 +64,10 @@ with sync_playwright() as pw:
     p.evaluate("()=>{ window._l=db.log; db.log=[...db.log,{d:Date.now()-9*864e5,ms:36e5,sub:db.subjects[0].id}]; }"); p.click('[data-act="chartUnit"][data-k="d"]')
     p.click('.cnav button >> nth=0'); assert p.evaluate("chartBack") == 1 and "1時間" in p.text_content('.chart svg'); p.click('.cnav button >> nth=1'); assert p.evaluate("chartBack") == 0
     p.evaluate("()=>{ db.log=window._l; renderAll(); }")
-    p.click('[data-act="bookSpan"][data-k="week"]'); assert [x[1:] for x in rows()] == want
-    p.click('[data-act="bookSpan"][data-k="all"]'); got = rows()
+    assert [x[1:] for x in rows('week')] == want
+    got = rows('all')
     assert [x[1:] for x in got] == [["7時間0分", "64%"], ["2時間0分", "18%"], ["1時間0分", "9%"], ["1時間0分", "9%"]], got
-    p.click('.bt[data-id="a"]'); assert ev("bookId") == "a"
+    ev("ACT.openBook({id:'a'})"); assert ev("bookId") == "a"
 
     # 3. ふつうの教材: 合計と、問題を選ばないタイマー
     assert "2時間0分" in p.inner_text('.btime') and p.locator('.tile').count() == 5 and p.is_visible('#round')
@@ -112,9 +113,8 @@ with sync_playwright() as pw:
       db=Object.assign(emptyDb(),{subjects:S0}); for(let i=0;i<20;i++){ const s='s'+(i%10===9?0:i%9);
         db.books.push({id:'k'+i,subjectId:s,name:N[i%10]+(i>9?' 2':''),noq:i%2,count:i%2?0:30,prefix:'',parts:{},target:'',cur:0,rounds:[{name:'1周目',items:{}}]});
         db.log.push({d:T-i*1000,ms:(21-i)*(21-i)*60000,sub:s,book:'k'+i}); }
-      db.log.push({d:T,ms:5e6,sub:'s1'}); save(); bookId=null; tab='log'; bookSpan='month'; renderAll(); }""")
-    assert p.locator('.bt:not(.sum)').count() == 11 and "あと 10 冊" in p.inner_text('[data-act="moreBooks"]')
-    p.click('[data-act="moreBooks"]'); assert p.locator('.bt:not(.sum)').count() == 21; clean()
+      db.log.push({d:T,ms:5e6,sub:'s1'}); save(); bookId=null; tab='log'; renderAll(); }""")
+    assert len(rows()) == 21; clean()
     for t in ("log", "home"): go(t); assert ev("document.documentElement.scrollWidth") <= 390, "横にはみ出さない"
 
     # 画面の写真
@@ -123,8 +123,7 @@ with sync_playwright() as pw:
         for sc in ("light", "dark"):
             q = device(sc); q.evaluate("d=>localStorage.setItem(KEY,d)", data); q.reload()
             snap = lambda n, full=False: (q.wait_for_timeout(100), q.screenshot(path=str(SHOTS / f"{n}-{sc}.png"), full_page=full))
-            q.evaluate("()=>{tab='log'; renderAll(); document.querySelector('.bth').scrollIntoView()}"); snap("log")
-            q.evaluate("()=>{ACT.moreBooks()}"); snap("log20", True)
+            q.evaluate("()=>{tab='log'; renderAll()}"); snap("log", True)
             q.evaluate("()=>{tab='home'; swSel={sub:'s1',book:'k1'}; swStart(); db.sw.acc=754000; renderAll(); window.scrollTo(0,0)}"); snap("home", True)
             q.evaluate("ACT.openSw()"); snap("sw-run"); q.evaluate("ACT.closeSw()")
             q.evaluate("ACT.openBook({id:'k3'})"); snap("noq-other")

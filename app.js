@@ -574,23 +574,6 @@ function renderAna(){
 
 /* ---------- 記録（勉強時間） ---------- */
 let chartUnit = 'd', chartBack = 0, chartSel = null, weeksShown = 8;
-let bookSpan = 'month', bookAll = false;   // 教材ごとの勉強時間: 期間と、全部出すか
-const BOOK_ROWS = 10;
-function bookTimeSection(){
-  const t = today(), SP = {week:['今週', weekStart(t)], month:['今月', t.slice(0, 8) + '01'], all:['これまで', '0000']};
-  const {rows, total, net} = bookRows(SP[bookSpan][1], t), max = Math.max(...rows.map(x => x.ms));
-  let h = '<h2 class="bth">教材ごとの勉強時間<span>' + Object.entries(SP).map(([k, [n]]) =>
-    `<button class="btn sm${bookSpan === k ? ' primary' : ''}" data-act="bookSpan" data-k="${k}">${n}</button>`).join('') + '</span></h2>';
-  if(!rows.length) return h + `<div class="note empty">${SP[bookSpan][0]}の勉強の記録は、まだありません</div>`;
-  const books = rows.filter(x => x.b), show = bookAll ? books : books.slice(0, BOOK_ROWS), none = rows.filter(x => !x.b);
-  h += `<div class="rows btimes"><div class="bt sum"><span>合計</span><b>${fmtHs(total)}</b></div>` + show.concat(none).map(({b, ms, p}) =>
-    `<div class="bt"${b ? ` data-act="openBook" data-id="${b.id}"` : ''}><div class="l"><span class="n">${dot(b ? b.subjectId : null)}${b ? esc(b.name) : '教材なし'}${b && S(b.subjectId) ? `<small>${esc(subName(b.subjectId))}</small>` : ''}</span><span class="tm">${fmtHs(ms)}</span><b>${p}</b></div>
-      <div class="bar" style="width:${(ms / max * 100).toFixed(1)}%; background:${b ? subColor(b.subjectId) : 'var(--c8)'}"></div></div>`).join('') + '</div>';
-  if(books.length > BOOK_ROWS) h += `<button class="btn wide" data-act="moreBooks">${bookAll ? '上の ' + BOOK_ROWS + ' 冊だけにする' : `ほかの教材も見る（あと ${books.length - BOOK_ROWS} 冊）`}</button>`;
-  if(none.length) h += '<div class="hint" style="margin:6px 4px">「教材なし」は、教材を選ばずに勉強した時間と、削除した教材の時間です</div>';
-  if(total - net >= 60000) h += '<div class="hint" style="margin:6px 4px">問題の時間をあとで減らした分があるので、合計は上の数字と少しちがいます</div>';
-  return h;
-}
 function renderLog(){
   const m = studyByDay(), t = today(), ws = weekStart(t), ms = t.slice(0, 8) + '01';
   let h = '<h1 class="ttl">勉強時間の記録</h1><div class="cards">';
@@ -599,7 +582,6 @@ function renderLog(){
   h += '</div>';
   // グラフ
   h += '<h2>勉強時間のグラフ</h2>' + chartSection(m);
-  h += bookTimeSection();
   // 週ごとの目標と結果（新しい順）
   const first = Object.keys(m).filter(k => sumObj(m[k]) > 0).sort()[0];
   if(first){
@@ -1279,8 +1261,6 @@ const ACT = {
   undoRec(){ const u = recUndo; hideUndo(); if(!u) return;
     if(u.at !== db.updatedAt) return toast('そのあとに記録が変わったので、元に戻せません');
     db = JSON.parse(u.prev); save(); renderAll(); toast('元に戻しました'); },
-  bookSpan(d){ bookSpan = d.k; bookAll = false; renderAll(); },
-  moreBooks(){ bookAll = !bookAll; renderAll(); },
   chartUnit(d){ chartUnit = d.k; chartBack = 0; chartSel = null; renderAll(); },
   chartMove(d){ chartBack = Math.max(0, chartBack + Number(d.n)); chartSel = null; renderAll(); },
   chartSel(d){ chartSel = d.k; document.querySelectorAll('.chart .col').forEach(g => g.classList.toggle('sel', g.dataset.k === d.k)); const b = chartBars().find(x => x.k === d.k); if(b) $('#tip').innerHTML = tipText(b); },
