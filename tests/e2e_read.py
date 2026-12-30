@@ -64,6 +64,11 @@ with sync_playwright() as pw:
     for k, v in (("tM", "8"), ("tS", "17"), ("tpM", "8"), ("tpS", "5")): p.select_option('#' + k, v)
     p.click('[data-act="timeOk"]'); assert ev(f"{I}.q3.rt===982000 && {I}.q3.rl[0]===485000") and p.inner_text('#watch') == "8:17" and "1回目 8:05" in p.inner_text('#dWhen')
     ev("ACT.qMode({k:'solve'})"); assert "読み 16:22（2 回）" in p.inner_text('#dWhen')
+    # 下のタブは、どの画面でも見えて押せる。押すと重ねた画面を閉じる（計測中の問題は止め、ストップウォッチは続く）
+    vis = lambda: ev("(()=>{ const e=document.querySelector('#tabs [data-tab=\\'log\\']').getBoundingClientRect(); return document.elementFromPoint(e.x+e.width/2,e.y+e.height/2).closest('#tabs')!==null })()")
+    ev("()=>{ ACT.openBook({id:'b'}); ACT.openQ({q:'q1'}); ACT.toggleQ(); }"); assert vis() and p.is_visible('.lfoot [data-act="openAna"]') is not None
+    ev("ACT.openSw()"); assert vis(); ev("ACT.closeSw()"); ev("ACT.openAna()"); assert vis(); ev("ACT.closeAna()")
+    p.click('#tabs [data-tab="log"]'); assert ev("tab==='log' && !bookId && !openQ && !db.running && !!db.sw.run") and not p.is_visible('#detail') and not p.is_visible('#book')
     assert not errs, errs
     br.close()
 srv.shutdown(); print("read ok")

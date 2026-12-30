@@ -1022,7 +1022,8 @@ function goQ(q){
   openQ = q; renderAll();
 }
 const ACT = {
-  tab(d){ tab = d.tab; window.scrollTo(0, 0); renderAll(); },
+  // タブを押したら、重ねている画面（教材・問題・分析・記録の一覧・対話・記録の入力）を閉じて、そのタブのいちばん上へ。ストップウォッチは止めない
+  tab(d){ leaveQ(); tab = d.tab; bookId = null; openQ = null; anaOpen = false; recOpen = false; swOpen = false; Chat.open = false; Chat.draw(); window.scrollTo(0, 0); renderAll(); },
   // 記録の入力を開く。d に教材・科目があれば、それを選んだ状態で（計測は始めない）
   openSw(d){ const b = d && B(d.book), x = b ? {sub:b.subjectId, book:b.id} : d && d.sub ? {sub:d.sub} : null, w = db.sw, c = B(bookId) || recentBooks(1)[0];
     if(w && x && ((x.book || '') !== ((B(w.book) || {}).id || '') || (!x.book && x.sub !== w.sub))) toast(`「${swName(w)}」の計測が残っています。先に記録するか、リセットしてください`);
