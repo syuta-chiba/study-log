@@ -50,6 +50,20 @@ with sync_playwright() as pw:
     p.set_viewport_size({"width": 390, "height": 600}); ev("ACT.openQ({q:'q2-1'})"); assert p.locator('#dMode').bounding_box()['height'] >= 36
     # 解く / 読むを切りかえても、ボタンの位置は動かない（続けて押せるように）
     y = lambda: p.locator('#dMode').bounding_box()['y']; y0 = y(); p.click('#dMode [data-k="read"]'); y1 = y(); p.click('#dMode [data-k="solve"]'); assert y0 == y1 == y(), (y0, y1, y())
+    # 読みは「記録」するたびに区切る: 1回目・2回目…。時計は今回の分。リセットはまず今回の分だけ
+    p.set_viewport_size({"width": 390, "height": 844})
+    ev("()=>{ db.sw=null; db.running=null; const it=B('b').rounds[0].items; delete it.q3.rt; delete it.q3.rl; save(); ACT.openQ({q:'q3'}); ACT.qMode({k:'read'}); }")
+    p.click('#startQ'); back(); p.click('#stopAll'); ev("ACT.openSw()"); p.click('#swDone'); p.click('#swDone')
+    assert ev(f"{I}.q3.rl.length===1 && {I}.q3.rl[0]>=60000 && {I}.q3.rl[0]==={I}.q3.rt && !db.sw"), ev(f"JSON.stringify({I}.q3)")
+    ev("()=>{ ACT.openBook({id:'b'}); ACT.openQ({q:'q3'}); ACT.qMode({k:'read'}); }"); assert p.inner_text('#watch') == "0:00" and "1回目 1:0" in p.inner_text('#dWhen')
+    p.click('#startQ'); back(); p.wait_for_timeout(300); assert p.inner_text('#watch').startswith('1:0') and "合計 2:0" in p.inner_text('#dWhen'), p.inner_text('#dWhen')
+    p.click('#stopAll'); r1 = ev(f"{I}.q3.rl[0]"); p.click('[data-act="resetQ"]'); assert ev(f"{I}.q3.rt==={r1} && {I}.q3.rl.length===1") and p.inner_text('#watch') == "0:00"
+    p.click('[data-act="resetQ"]'); assert ev(f"!('rt' in {I}.q3) && !('rl' in {I}.q3)")
+    # 前の回と分けていなかった分を、手で分ける（合計 16:22 → 前の回 8:05 + 今回 8:17）
+    ev(f"()=>{{ {I}.q3.rt=982000; {I}.q3.ra=Date.now(); save(); renderAll(); ACT.editTime(); }}")
+    for k, v in (("tM", "8"), ("tS", "17"), ("tpM", "8"), ("tpS", "5")): p.select_option('#' + k, v)
+    p.click('[data-act="timeOk"]'); assert ev(f"{I}.q3.rt===982000 && {I}.q3.rl[0]===485000") and p.inner_text('#watch') == "8:17" and "1回目 8:05" in p.inner_text('#dWhen')
+    ev("ACT.qMode({k:'solve'})"); assert "読み 16:22（2 回）" in p.inner_text('#dWhen')
     assert not errs, errs
     br.close()
 srv.shutdown(); print("read ok")
