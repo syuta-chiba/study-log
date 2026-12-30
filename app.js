@@ -1545,20 +1545,40 @@ const Chat = {
   },
   liveHtml(){ const l = this.live; return l.text ? `<div class="tx">${this.text(l.text)}<span class="cur"></span></div>` : `<div class="tx hint">${esc(l.doing || '記録を見て考えています')}…</div>`; },
   async send(text){
-    if(this.sending) return; const m = {id:Date.now().toString(36) + Math.random().toString(36).slice(2, 10), role:'me', text, at:Date.now()};
-    this.sending = m; this.err = ''; this.live = {}; $('#chatIn').value = ''; this.draw(true);
+    if(this.sending) return; const pics = this.pics; const m = {id:Date.now().toString(36) + Math.random().toString(36).slice(2, 10), role:'me', text, at:Date.now(), ...(pics.length ? {local:pics} : {})};
+    this.sending = m; this.err = ''; this.live = {}; $('#chatIn').value = ''; this.pics = []; this.drawPics(); this.draw(true);
     try{ if(Sync.cfg.token) await Promise.race([Sync.sync(), new Promise(ok => setTimeout(ok, 6000))]);     // 今の記録を見て答えてもらうため、先に保存する
-      await this.req('ask', {id:m.id, text}); this.sending = null; await this.load(); }
-    catch(e){ this.sending = null; this.err = e.status ? e.message : '送れませんでした（電波を確認して、もう一度送ってください）'; if(!$('#chatIn').value) $('#chatIn').value = text; this.draw(); }
+      await this.req('ask', {id:m.id, text, ...(pics.length ? {imgs:pics} : {})}); pics.forEach((u, i) => { this.imgs[`${m.id}-${i + 1}.jpg`] = u; }); this.sending = null; await this.load(); }
+    catch(e){ this.sending = null; this.err = e.status ? e.message : '送れませんでした（電波を確認して、もう一度送ってください）'; if(!$('#chatIn').value) $('#chatIn').value = text; if(!this.pics.length){ this.pics = pics; this.drawPics(); } this.draw(); }
+  },
+  // 画像: 送る前に長い辺 1600px の JPEG に縮める（iPhone の写真は大きいので）。送ったものは合言葉を付けて読み、ここに残す
+  pics:[], imgs:{},
+  shrink(file){ return new Promise((ok, ng) => { const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => { const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', .85)); };
+    im.onerror = () => { URL.revokeObjectURL(u); ng(new Error('この画像は開けませんでした')); }; im.src = u; }); },
+  async addPics(files){
+    for(const f of files){ if(this.pics.length >= 4){ toast('画像は 1 回に 4 枚までです'); break; }
+      try{ this.pics.push(await this.shrink(f)); }catch(e){ toast(e.message); } }
+    this.drawPics();
+  },
+  drawPics(){ $('#chatPics').innerHTML = this.pics.map((u, i) => `<div class="cpic"><img src="${u}" alt=""><button data-act="chatUnpic" data-i="${i}" aria-label="この画像をはずす">✕</button></div>`).join(''); },
+  imgsHtml(m){ const a = m.local || m.imgs || []; if(!a.length) return '';
+    return '<div class="cimgs">' + a.map(x => m.local ? `<img src="${x}" alt="">` : `<img data-img="${esc(x)}" data-act="chatView" alt="送った画像">`).join('') + '</div>'; },
+  async fillImgs(root){
+    for(const el of root.querySelectorAll('img[data-img]')){ const n = el.dataset.img; if(this.imgs[n]){ el.src = this.imgs[n]; continue; }
+      try{ const r = await fetch(this.cfg.url + 'img/' + n, {headers:{Authorization:'Bearer ' + this.cfg.key}}); if(!r.ok) continue;
+        this.imgs[n] = URL.createObjectURL(await r.blob()); el.src = this.imgs[n]; }catch(e){} }
   },
   draw(bottom){
     $('#chat').classList.toggle('show', this.open); if(!this.open) return;
     const ms = this.msgs().slice(), box = $('#chatList'); if(this.sending) ms.push({...this.sending, wait:1});
     const wait = this.cfg.busy || ms.some(m => m.wait), sig = JSON.stringify([ms, this.err]); $('#chatSend').disabled = wait; if(sig === this.sig && !bottom) return; this.sig = sig;
     const near = bottom || box.scrollHeight - box.scrollTop - box.clientHeight < 120;
-    box.innerHTML = (ms.length ? ms.map(m => m.role === 'sys' ? `<div class="cm sys hint">${esc(m.text)}</div>` : `<div class="cm ${m.role}">${m.daily ? '<div class="hint">朝のひとこと</div>' : ''}<div class="tx">${this.text(m.text)}</div><div class="hint">${this.when(m.at)}</div></div>`).join('') : '<div class="note">記録を見ながら答えます。たとえば「今日は何をやればいい？」と聞いてみてください</div>')
+    box.innerHTML = (ms.length ? ms.map(m => m.role === 'sys' ? `<div class="cm sys hint">${esc(m.text)}</div>` : `<div class="cm ${m.role}">${m.daily ? '<div class="hint">朝のひとこと</div>' : ''}${this.imgsHtml(m)}${m.text ? `<div class="tx">${this.text(m.text)}</div>` : ''}<div class="hint">${this.when(m.at)}</div></div>`).join('') : '<div class="note">記録を見ながら答えます。たとえば「今日は何をやればいい？」と聞いてみてください</div>')
       + (wait && !ms.some(m => m.role === 'sys' && m.wait) ? `<div class="cm ai" id="chatLive">${this.liveHtml()}</div>` : '') + (this.err ? `<div class="hint late" style="margin:8px 4px">! ${esc(this.err)}</div>` : '');
     if(near) box.scrollTop = box.scrollHeight;
+    this.fillImgs(box);
   },
   // ホームのいちばん上: いちばん新しい Claude の言葉
   card(){
@@ -1573,7 +1593,10 @@ const Chat = {
 Object.assign(ACT, {
   openChat(){ if(!Chat.on) return; Chat.open = true; swOpen = false; renderAll(); Chat.draw(true); Chat.load(); },
   closeChat(){ Chat.open = false; $('#chatIn').blur(); Chat.draw(); renderAll(); },
-  chatSend(){ const v = $('#chatIn').value.trim(); if(!v || $('#chatSend').disabled) return; if(v.length > 2000) return toast('2000 字までにしてください'); Chat.send(v); },
+  chatSend(){ const v = $('#chatIn').value.trim(); if((!v && !Chat.pics.length) || $('#chatSend').disabled) return; if(v.length > 2000) return toast('2000 字までにしてください'); Chat.send(v); },
+  chatPick(){ $('#chatFile').click(); },
+  chatUnpic(d){ Chat.pics.splice(Number(d.i), 1); Chat.drawPics(); },
+  chatView(d, el){ openSheet(`<img class="bigimg" src="${el.src}" alt=""><button class="btn wide" data-sheet="close">閉じる</button>`); },
   chatAsk(d){ if(!$('#chatSend').disabled) Chat.send(d.t); },
   chatMenu(){
     const ts = Chat.cfg.talks || [];
@@ -1587,7 +1610,7 @@ Object.assign(ACT, {
     Chat.draw(true); Chat.load(); },
   async chatOld(d){
     let j; try{ j = await Chat.req('log?talk=' + encodeURIComponent(d.id)); }catch(e){ return toast(e.message || 'つながりませんでした'); }
-    openSheet(`<h3>前のトーク</h3><div class="oldlist">${(j.msgs || []).map(m => m.role === 'sys' ? `<div class="cm sys hint">${esc(m.text)}</div>` : `<div class="cm ${m.role}"><div class="tx">${Chat.text(m.text)}</div><div class="hint">${Chat.when(m.at)}</div></div>`).join('')}</div><button class="btn wide" data-sheet="close">閉じる</button>`); },
+    openSheet(`<h3>前のトーク</h3><div class="oldlist">${(j.msgs || []).map(m => m.role === 'sys' ? `<div class="cm sys hint">${esc(m.text)}</div>` : `<div class="cm ${m.role}">${Chat.imgsHtml(m)}${m.text ? `<div class="tx">${Chat.text(m.text)}</div>` : ''}<div class="hint">${Chat.when(m.at)}</div></div>`).join('')}</div><button class="btn wide" data-sheet="close">閉じる</button>`); Chat.fillImgs($('.oldlist')); },
   chatMemo(){ openSheet(`<h3>Claude が覚えていること</h3><div class="note memo-tx">${Chat.cfg.memory ? Chat.text(Chat.cfg.memory) : 'まだありません。話した内容が、20 件くらいごとと、新しいトークにしたときに、ここへまとまります'}</div><div class="hint" style="margin:8px 2px">直したいときは、対話で「〇〇を覚えて」「〇〇は忘れて」と送ってください</div><button class="btn wide" data-sheet="close">閉じる</button>`); },
   chatOff(){ if(!confirm('この端末から、対話のつながりを消します。やり取りはサーバーに残ります。よろしいですか？')) return; Chat.cfg = {}; localStorage.removeItem(CHAT_KEY); renderAll(); },
 });
@@ -1597,6 +1620,7 @@ document.addEventListener('visibilitychange', () => {
   else { Sync.sync(); renderAll(); Chat.load(); }
 });
 window.addEventListener('online', () => Sync.sync());
+$('#chatFile').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; Chat.addPics(f); });
 
 /* ---------- 新しい版が出ていたら自動で読み込み直す ---------- */
 async function checkUpdate(){

@@ -15,9 +15,11 @@ HOME = Path(os.environ.get("STUDY_CHAT_HOME", Path.home() / ".study-chat"))
 PORT = int(os.environ.get("STUDY_CHAT_PORT", "8793"))
 ORIGIN = os.environ.get("STUDY_CHAT_ORIGIN", "https://syuta-chiba.github.io")
 REPO, MODEL = "syuta-chiba/study-data", os.environ.get("STUDY_CHAT_MODEL", "opus")      # 対話。覚え書きの書き直し（会話とは別のもの）は sonnet
-VER = 2      # 話し方の決まり（SYSTEM）や道具を変えたら増やす。会話は始めたときの決まりのまま続くので、番号がちがうトークは次に話すとき新しい会話で始め直す（やり取りは渡す）
+VER = 3      # 話し方の決まり（SYSTEM）や道具を変えたら増やす。会話は始めたときの決まりのまま続くので、番号がちがうトークは次に話すとき新しい会話で始め直す（やり取りは渡す）
 TOOLS, LIVE = "Read,Grep,Glob,WebSearch", {}      # LIVE = いま書いている途中の返事 {text, doing}
 BASE, MAX_TEXT, MAX_DAY, KEEP = "/study-chat/", 2000, 80, 3000
+MAX_IMG, IMG_BYTES = 4, 4_000_000      # 1 回に送れる画像の数と、1 枚の大きさ（アプリで縮めてから送る）
+IMG_TYPES = {b"\xff\xd8\xff": "jpg", b"\x89PNG": "png"}
 RECENT, NOTE = 30, int(os.environ.get("STUDY_CHAT_NOTE", "20"))      # そのまま渡す件数、メモを書き直す間隔（NOTE < RECENT なので、すき間ができない）
 ROLL = int(os.environ.get("STUDY_CHAT_ROLL", "120000"))      # トークがこの長さ（トークン）を超えたら、覚え書きに引き継いで新しいトークにする
 LOCK, WORK = threading.Lock(), threading.Lock()
@@ -32,6 +34,7 @@ SYSTEM = """あなたは、受験勉強をしている人の学習コーチで�
 - 「覚え書き」は前のトークから覚えていること。自然に使う。覚えて・忘れてと言われたら、そうすると答える（書き直しは自動で行われる）。覚え書きにもこのトークにもない昔の話は、覚えているふりをしない。
 - 記録を直す・消す、アプリの機能を変えることはできない。頼まれたら、できないと伝える。
 - 数学の質問には解き方を答えてよい。自信がないときはそう言う。
+- 本人が画像（問題・答案・ノートの写真など）を送ったら、書いてある場所を Read で開いて見てから答える。読み取れないところは推測せず、そう伝える。画像の場所（ファイル名）は本人に言わない。
 - 渡された記録で足りないとき（昔のこと、教材ごとの細かい数字、前に話したこと）は、推測せずに、今いるフォルダのファイルを Read・Grep で調べてから答える。足りるときは調べずにすぐ答える。
   records/daily.csv = 日×教材の時間（分）、records/weekly.csv・records/monthly.csv = 週・月×教材の合計（分、計算済み。自分で足し算せずこれを使う）、records/log.csv = 1 件ずつの記録とメモ、records/problems.csv = 問題ごとの印・時間・読み・メモ（全部の教材と回）、talks/年-月.txt = これまでの対話の原文
 - 入試の日程や配点など外の事実は、WebSearch で調べてよい。どこの情報かを一言そえる。検索の言葉に本人の個人的なことを入れない。
@@ -184,7 +187,7 @@ def write_files(data):
     with LOCK: ms += load()["msgs"]
     by = defaultdict(list)
     for m in ms: by[f"{ts(m['at']):%Y-%m}"].append(m)
-    for k, v in by.items(): (w / "talks" / f"{k}.txt").write_text("\n".join(f"[{ts(m['at']):%m/%d %H:%M}] {'本人' if m['role'] == 'me' else 'あなた'}: {m['text']}" for m in v if m["role"] in ("me", "ai")), encoding="utf-8")
+    for k, v in by.items(): (w / "talks" / f"{k}.txt").write_text("\n".join(f"[{ts(m['at']):%m/%d %H:%M}] {'本人' if m['role'] == 'me' else 'あなた'}: {m['text']}{pics(m)}" for m in v if m["role"] in ("me", "ai")), encoding="utf-8")
 
 DOING = {"WebSearch": "ネットで調べています", "Read": "記録を調べています", "Grep": "記録を調べています", "Glob": "記録を調べています"}
 def ask_claude(prompt, system=SYSTEM, cap=12000, sid=None, resume=False, live=False):
@@ -209,7 +212,7 @@ def ask_claude(prompt, system=SYSTEM, cap=12000, sid=None, resume=False, live=Fa
                     v = e["event"]; b, d = v.get("content_block") or {}, v.get("delta") or {}
                     if not live: continue
                     if v["type"] == "message_start": LIVE.update(text="")
-                    elif b.get("type") == "tool_use": LIVE.update(text="", doing=DOING.get(b.get("name"), "調べています"))
+                    elif b.get("type") == "tool_use": LIVE.update(text="", doing="画像を見ています" if LIVE.get("img") and b.get("name") == "Read" else DOING.get(b.get("name"), "調べています"))
                     elif b.get("type") == "thinking": LIVE.update(doing="考えています")
                     elif d.get("type") == "text_delta": LIVE.update(text=LIVE.get("text", "") + d["text"])
                 elif k == "assistant": use = (e.get("message") or {}).get("usage") or use
@@ -223,7 +226,8 @@ def ask_claude(prompt, system=SYSTEM, cap=12000, sid=None, resume=False, live=Fa
     u = use or j.get("usage") or {}; ask_claude.tok = sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"))
     print("LLM_STATUS|ok|", flush=True); return out[:cap]
 
-def talk_of(ms): return "\n".join(f"[{ts(m['at']):%m/%d %H:%M}] {'本人' if m['role'] == 'me' else 'あなた'}: {m['text'][:1500]}" for m in ms if m["role"] in ("me", "ai"))
+def pics(m): return f" [画像 {len(m['imgs'])} 枚]" if m.get("imgs") else ""
+def talk_of(ms): return "\n".join(f"[{ts(m['at']):%m/%d %H:%M}] {'本人' if m['role'] == 'me' else 'あなた'}: {m['text'][:1500]}{pics(m)}" for m in ms if m["role"] in ("me", "ai"))
 def fresh(c): return [m for m in c["msgs"] if m["at"] > c.get("noted", 0) and m["role"] in ("me", "ai")]      # まだ覚え書きに入っていない発言
 
 def remember(force=False):
@@ -300,7 +304,9 @@ def answer(mid, daily):
                     c = load(); x = next((m for m in c["msgs"] if m["id"] == mid), None)
                     if x: c["msgs"].remove(x); x["talk"] = c["talk"]["id"]; c["msgs"].append(x); store(c)
             if daily: tail = f"（{ts(time.time() * 1000):%m/%d %H:%M}。本人の発言ではなく、毎朝の自動の頼みです）\n{DAILY}"
-            else: m = next(m for m in c["msgs"] if m["id"] == mid); tail = f"[{ts(m['at']):%m/%d %H:%M}] 本人: {m['text']}"
+            else:
+                m = next(m for m in c["msgs"] if m["id"] == mid); tail = f"[{ts(m['at']):%m/%d %H:%M}] 本人: {m['text'] or '（文はなし）'}"
+                if m.get("imgs"): LIVE["img"] = 1; tail += f"\n（本人が画像を {len(m['imgs'])} 枚送りました: {'、'.join('img/' + x for x in m['imgs'])}。Read で開いて見てから答えてください）"
             text, tok = talk_turn(c, tail, mid)
             with LOCK: c2 = load(); c2["talk"].update(sid=c["talk"]["sid"], tok=tok, ver=VER) if c2["talk"]["id"] == c["talk"]["id"] else None; store(c2)
             new = {"role": "ai", "text": text}
@@ -341,6 +347,14 @@ class H(BaseHTTPRequestHandler):
         time.sleep(.5); self.out(401, {"error": "合言葉がちがいます"}); return False
     def do_OPTIONS(self): self.out(204)
     def do_GET(self):
+        g = re.fullmatch(re.escape(BASE) + r"img/([a-z0-9]{6,40}-\d\.(jpg|png))", self.path)
+        if g:      # 送った画像（アプリは合言葉を付けて読む）
+            if not self.ok(): return
+            f = HOME / "work" / "img" / g[1]
+            if not f.exists(): return self.out(404, {"error": "ありません"})
+            b = f.read_bytes(); self.send_response(200)
+            for k, v in (("Access-Control-Allow-Origin", ORIGIN), ("Vary", "Origin"), ("Cache-Control", "private, max-age=86400"), ("Content-Type", "image/jpeg" if g[2] == "jpg" else "image/png"), ("Content-Length", str(len(b)))): self.send_header(k, v)
+            self.end_headers(); self.wfile.write(b); return
         if self.path == BASE + "live":      # 書いている途中（1 秒ごとに見に来るので軽く）
             if not self.ok(): return
             with LOCK: busy = any(m.get("wait") for m in load()["msgs"])
@@ -361,7 +375,7 @@ class H(BaseHTTPRequestHandler):
         p = self.path.split("?")[0]
         if p not in (BASE + "ask", BASE + "daily", BASE + "new"): return self.out(404, {"error": "ありません"})
         if not self.ok(): return
-        try: n = int(self.headers.get("Content-Length") or 0); assert 0 <= n <= 20000; j = json.loads(self.rfile.read(n) or b"{}"); assert isinstance(j, dict)
+        try: n = int(self.headers.get("Content-Length") or 0); assert 0 <= n <= (MAX_IMG * IMG_BYTES * 4 // 3 + 20000 if p.endswith("ask") else 20000); j = json.loads(self.rfile.read(n) or b"{}"); assert isinstance(j, dict)
         except Exception: return self.out(400, {"error": "送り方がおかしいです"})
         now = int(time.time() * 1000)
         if p.endswith("new"):
@@ -374,14 +388,24 @@ class H(BaseHTTPRequestHandler):
         if p.endswith("daily"):      # 今日の分がもうあれば作らない
             with LOCK: done = any(m.get("daily") and ts(m["at"]).date() == ts(now).date() for m in load()["msgs"])
             return self.out(200, {"done": True}) if done else self.out(200 if (r := answer(None, True)) else 500, {"done": r})
-        text, mid = str(j.get("text") or "").strip(), str(j.get("id") or "")
-        if not text or len(text) > MAX_TEXT or not re.fullmatch(r"[a-z0-9]{6,40}", mid): return self.out(400, {"error": f"文字は {MAX_TEXT} 字までです"})
+        text, mid, raw = str(j.get("text") or "").strip(), str(j.get("id") or ""), j.get("imgs") or []
+        if not (text or raw) or len(text) > MAX_TEXT or not re.fullmatch(r"[a-z0-9]{6,40}", mid): return self.out(400, {"error": f"文字は {MAX_TEXT} 字までです"})
+        imgs = []      # 画像は work/img/ に置く（Claude が Read で見る。記録のリポジトリには入れない）
+        try:
+            assert isinstance(raw, list) and len(raw) <= MAX_IMG
+            for i, x in enumerate(raw):
+                b = base64.b64decode(str(x).split(",", 1)[-1], validate=True); ext = next(v for k, v in IMG_TYPES.items() if b.startswith(k)); assert len(b) <= IMG_BYTES
+                imgs.append((f"{mid}-{i + 1}.{ext}", b))
+        except Exception: return self.out(400, {"error": f"画像は {MAX_IMG} 枚まで、写真（JPEG・PNG）だけ送れます"})
         with LOCK:
             c = load()
             if any(m["id"] == mid for m in c["msgs"]): return self.out(202, {"ok": True})      # 同じものが 2 回届いた
             if sum(m["role"] == "me" and ts(m["at"]).date() == ts(now).date() for m in c["msgs"]) >= MAX_DAY: return self.out(429, {"error": "今日はたくさん話したので、続きは明日にしてください"})
             if any(m.get("wait") and m["role"] == "sys" for m in c["msgs"]): return self.out(409, {"error": "新しいトークにしているところです。少し待ってから送ってください"})
-            c["msgs"].append({"id": mid, "at": now, "role": "me", "talk": c["talk"]["id"], "text": text, "wait": 1}); store(c)
+            if imgs:
+                (HOME / "work" / "img").mkdir(parents=True, exist_ok=True)
+                for nm, b in imgs: (HOME / "work" / "img" / nm).write_bytes(b)
+            c["msgs"].append({"id": mid, "at": now, "role": "me", "talk": c["talk"]["id"], "text": text, **({"imgs": [x for x, _ in imgs]} if imgs else {}), "wait": 1}); store(c)
         threading.Thread(target=answer, args=(mid, False), daemon=True).start()
         self.out(202, {"ok": True})
 

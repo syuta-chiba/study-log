@@ -28,6 +28,11 @@ if '今の覚え書き' in p:
   if 'ここで閉じて' in p: print(json.dumps({'result':'【覚えておくこと】\\n・引き継ぎ '+('夜型' if '夜型' in sf.read_text(encoding='utf-8') else '-')+'\\n【これまでの流れ】\\n・x',**u})); sys.exit()
   bad='BADMEMO' in p; print(json.dumps({'result':'こわれた' if bad else '【覚えておくこと】\\n・'+('夜型' if '夜型' in p else '-')+'\\n【これまでの流れ】\\n・x'})); sys.exit()
 if p.rstrip().endswith('本人: BOOM'): sys.exit(1)
+import re
+ims=re.findall(r'img/[a-z0-9]+-\\d\\.jpg', p)
+if ims and p.rstrip().endswith('見てから答えてください）'):
+  assert all(pathlib.Path(x).read_bytes()[:3]==b'\\xff\\xd8\\xff' for x in ims), ims
+  print(json.dumps({'result':'画像を見ました %d' % len(ims),**u})); sys.exit()
 if p.rstrip().endswith('本人: ながれ'):
   d=pathlib.Path('records'); assert '合計' in (d/'monthly.csv').read_text(encoding='utf-8') and '符号ミス' in (d/'problems.csv').read_text(encoding='utf-8') and 'ながれ' in ''.join(f.read_text(encoding='utf-8') for f in pathlib.Path('talks').iterdir())
   E=lambda **k: print(json.dumps({'type':'stream_event','event':k}),flush=True)
@@ -119,6 +124,24 @@ try:
         p.wait_for_function("!document.querySelector('#chatLive') && document.querySelector('#chatList').textContent.includes('おわり')"); assert call("log")[1]["talk"]["tok"] == 5
         ar = json.loads(Path(str(T / "prompt.txt") + ".args").read_text()); tl = ar[ar.index("--tools") + 1]; assert tl == "Read,Grep,Glob,WebSearch" and ar[ar.index("--model") + 1] == "opus", ar
         assert call("live", key="x")[0] == 401
+        # 画像を送る: えらぶ → 小さく見える → はずせる → 文なしでも送れる → Claude が work/img/ の画像を読む → 吹き出しに出る
+        import struct, zlib
+        def png(w, h):
+            raw = b"".join(b"\x00" + bytes([200, 60, 60] * w) for _ in range(h)); ch = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+            return b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + ch(b"IDAT", zlib.compress(raw)) + ch(b"IEND", b"")
+        p.set_input_files('#chatFile', files=[{"name": "a.png", "mimeType": "image/png", "buffer": png(2400, 1200)}, {"name": "b.png", "mimeType": "image/png", "buffer": png(40, 40)}])
+        p.wait_for_function("document.querySelectorAll('#chatPics .cpic').length===2"); p.click('#chatPics .cpic >> nth=1 >> button'); assert p.locator('#chatPics .cpic').count() == 1
+        assert ev("(()=>{ const i=new Image(); i.src=Chat.pics[0]; return new Promise(ok=>i.onload=()=>ok([i.naturalWidth,i.naturalHeight])); })()") == [1600, 800], "長い辺 1600px に縮める"
+        p.click("#chatSend"); p.wait_for_function("document.querySelector('#chatList').textContent.includes('画像を見ました 1') && !document.querySelector('#chatSend').disabled", timeout=15000)
+        me = [m for m in call("log")[1]["msgs"] if m.get("imgs")][-1]; f = T / "work" / "img" / me["imgs"][0]; assert me["text"] == "" and f.read_bytes()[:3] == b"\xff\xd8\xff" and not p.locator('#chatPics .cpic').count()
+        ev("()=>{ Chat.imgs={}; Chat.sig=''; Chat.draw(true); }"); p.wait_for_function("[...document.querySelectorAll('.cm.me .cimgs img')].some(i=>i.naturalWidth===1600)"), "合言葉を付けて読み直せる"
+        p.click('.cm.me .cimgs img >> nth=-1'); p.wait_for_timeout(300); p.wait_for_selector('#form .bigimg', state='visible'); p.click('#form [data-sheet="close"] >> nth=-1')
+        raw = lambda k: urllib.request.urlopen(urllib.request.Request(API + "img/" + me["imgs"][0], headers={"Authorization": "Bearer " + k}), timeout=10)
+        assert raw(KEY).read() == f.read_bytes()
+        try: raw("x"); raise SystemExit("合言葉なしで画像が読めた")
+        except urllib.error.HTTPError as e: assert e.code == 401
+        assert call("img/../key")[0] == 404 and call("ask", {"id": "badimg1", "text": "x", "imgs": ["data:image/gif;base64,R0lGODlhAQABAAAAACw="]})[0] == 400 and call("ask", {"id": "badimg2", "text": "x", "imgs": ["/9j/"] * 5})[0] == 400
+        assert "[画像 1 枚]" in "".join(x.read_text(encoding="utf-8") for x in (T / "work" / "talks").iterdir())
         p.click('[data-act="closeChat"]'); assert not errs, errs; br.close()
 finally: sp.kill()
 srv.shutdown(); print("chat ok")

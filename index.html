@@ -290,6 +290,10 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 .toast.show{opacity:1}
 @keyframes flash{0%,60%{box-shadow:0 0 0 3px var(--run)}100%{box-shadow:0 0 0 3px transparent}} .hrec.flash{animation:flash 2.4s ease-out}
 h2.fold{display:flex; align-items:center; justify-content:space-between; cursor:pointer; padding:10px 4px; margin-bottom:4px; background:var(--card); border-radius:12px; padding:12px 14px; color:var(--fg)} h2.fold .chev{font-size:20px; color:var(--sub); transition:transform .15s} h2.fold.open .chev{transform:rotate(90deg)}
+.chatpick{flex:none; padding:8px 10px; font-size:18px; line-height:1} #chatPics{display:flex; gap:8px; overflow-x:auto} #chatPics:not(:empty){margin-bottom:8px}
+.cpic{position:relative; flex:none} .cpic img{width:64px; height:64px; object-fit:cover; border-radius:10px; display:block} .cpic button{position:absolute; top:-6px; right:-6px; width:24px; height:24px; border-radius:50%; border:none; background:rgba(0,0,0,.7); color:#fff; font-size:13px; line-height:24px; padding:0}
+.cimgs{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:4px} .cm.me .cimgs{justify-content:flex-end} .cimgs img{width:120px; height:120px; object-fit:cover; border-radius:12px; background:var(--line); display:block}
+.bigimg{width:100%; max-height:70vh; object-fit:contain; border-radius:12px; display:block; margin-bottom:8px}
 </style>
 </head>
 <body>
@@ -369,7 +373,8 @@ h2.fold{display:flex; align-items:center; justify-content:space-between; cursor:
   <div class="lhead"><div class="dnav"><button class="btn" data-act="closeChat">‹ 戻る</button><div class="mid">Claude との対話</div><button class="btn" data-act="chatMenu">トーク</button></div></div>
   <div class="lbody" id="chatList"></div>
   <div class="chatfoot"><div class="chatq"><button class="btn sm" data-act="chatAsk" data-t="今日は何をやればいい？">今日やること</button><button class="btn sm" data-act="chatAsk" data-t="今週の進み具合を分析して">今週の分析</button><button class="btn sm" data-act="chatAsk" data-t="今の弱点と、その直し方を教えて">弱点</button><button class="btn sm" data-act="chatAsk" data-t="今のペースだと、この教材はいつ終わりそう？">いつ終わる？</button></div>
-    <div class="chatin"><textarea id="chatIn" rows="1" placeholder="質問や、今日の予定など"></textarea><button class="btn primary" data-act="chatSend" id="chatSend">送る</button></div></div>
+    <div id="chatPics"></div>
+    <div class="chatin"><button class="btn chatpick" data-act="chatPick" aria-label="画像をつける">📷</button><input type="file" id="chatFile" accept="image/*" multiple hidden><textarea id="chatIn" rows="1" placeholder="質問や、今日の予定など"></textarea><button class="btn primary" data-act="chatSend" id="chatSend">送る</button></div></div>
 </div>
 
 <div class="layer" id="sw">
@@ -390,6 +395,6 @@ h2.fold{display:flex; align-items:center; justify-content:space-between; cursor:
 <div class="toast" id="toast"></div>
 <input type="file" id="bkFile" accept=".json,application/json" style="display:none">
 
-<script src="app.js?v=20261230224439" id="appjs"></script>
+<script src="app.js?v=20261231000220" id="appjs"></script>
 </body>
 </html>
