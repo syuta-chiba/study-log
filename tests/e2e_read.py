@@ -70,10 +70,20 @@ with sync_playwright() as pw:
     ev("ACT.openSw()"); assert vis(); ev("ACT.closeSw()"); ev("ACT.openAna()"); assert vis(); ev("ACT.closeAna()")
     p.click('#tabs [data-tab="log"]'); assert ev("tab==='log' && !bookId && !openQ && !db.running && !!db.sw.run") and not p.is_visible('#detail') and not p.is_visible('#book')
     # 時計がほんの少し（数ミリ秒）長いときも、問題と同じ秒を出す（1 秒近く足さない）
-    ev("()=>{ db.running=null; const T=Date.now(), b=B('b'); b.rounds[0].items.q1.t=60000; db.sw={ss:T-60002, sub:'m', book:'b', acc:0, run:T-60002}; tab='books'; ACT.openBook({id:'b'}); ACT.openQ({q:'q1'}); qRead=false; ACT.toggleQ(); }")
+    ev("()=>{ db.running=null; const T=Date.now(), b=B('b'); b.rounds[0].items.q1.t=60000; delete b.rounds[0].items.q1.tl; db.sw={ss:T-60002, sub:'m', book:'b', acc:0, run:T-60002}; tab='books'; ACT.openBook({id:'b'}); ACT.openQ({q:'q1'}); qRead=false; ACT.toggleQ(); }")
     for _ in range(3):
         d = ev("(()=>{ const b=B('b'), n=Date.now(); return [Math.floor(swMs()/1000), Math.floor(elapsedQ(b,0,'q1')/1000), db.sw.adj]; })()"); assert d[0] == d[1] and -1000 < d[2] <= 0, d; p.wait_for_timeout(350)
     ev("ACT.stopAll()")
+    # 解く時間も「記録」するたびに区切る。大きい時計は今回の分、合計は別に出す。上の時計と同じ秒で動く
+    ev("()=>{ db.sw=null; db.running=null; delete B('b').rounds[0].items.q4; save(); tab='books'; ACT.openBook({id:'b'}); ACT.openQ({q:'q4'}); ACT.qMode({k:'solve'}); }")
+    p.click('#startQ'); back(); p.click('#stopAll'); ev("ACT.openSw()"); p.click('#swDone'); p.click('#swDone')
+    assert ev(f"{I}.q4.tl.length===1 && {I}.q4.tl[0]==={I}.q4.t && {I}.q4.t>=60000 && !db.sw"), ev(f"JSON.stringify({I}.q4)")
+    ev("()=>{ ACT.openBook({id:'b'}); ACT.openQ({q:'q4'}); }"); assert p.inner_text('#watch') == "0:00" and "1回目 1:0" in p.inner_text('#dWhen')
+    p.click('#startQ'); back(); p.wait_for_timeout(300); assert p.inner_text('#watch').startswith('1:0') and "合計 2:0" in p.inner_text('#dWhen') and p.inner_text('#watch') == ev("fmt(swMs())"), (p.inner_text('#watch'), ev("fmt(swMs())"))
+    p.click('#stopAll'); t1 = ev(f"{I}.q4.tl[0]"); p.click('[data-act="resetQ"]'); assert ev(f"{I}.q4.t==={t1}") and p.inner_text('#watch') == "0:00"
+    ev(f"()=>{{ {I}.q4.t=2097000; delete {I}.q4.tl; save(); renderAll(); ACT.editTime(); }}")
+    for k, v in (("tM", "14"), ("tS", "0"), ("tpM", "20"), ("tpS", "57")): p.select_option('#' + k, v)
+    p.click('[data-act="timeOk"]'); assert ev(f"{I}.q4.t===2097000 && {I}.q4.tl[0]===1257000") and p.inner_text('#watch') == "14:00" and "合計 34:57" in p.inner_text('#dWhen')
     assert not errs, errs
     br.close()
 srv.shutdown(); print("read ok")
