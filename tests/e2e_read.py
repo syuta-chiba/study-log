@@ -69,6 +69,11 @@ with sync_playwright() as pw:
     ev("()=>{ ACT.openBook({id:'b'}); ACT.openQ({q:'q1'}); ACT.toggleQ(); }"); assert vis() and p.is_visible('.lfoot [data-act="openAna"]') is not None
     ev("ACT.openSw()"); assert vis(); ev("ACT.closeSw()"); ev("ACT.openAna()"); assert vis(); ev("ACT.closeAna()")
     p.click('#tabs [data-tab="log"]'); assert ev("tab==='log' && !bookId && !openQ && !db.running && !!db.sw.run") and not p.is_visible('#detail') and not p.is_visible('#book')
+    # 時計がほんの少し（数ミリ秒）長いときも、問題と同じ秒を出す（1 秒近く足さない）
+    ev("()=>{ db.running=null; const T=Date.now(), b=B('b'); b.rounds[0].items.q1.t=60000; db.sw={ss:T-60002, sub:'m', book:'b', acc:0, run:T-60002}; tab='books'; ACT.openBook({id:'b'}); ACT.openQ({q:'q1'}); qRead=false; ACT.toggleQ(); }")
+    for _ in range(3):
+        d = ev("(()=>{ const b=B('b'), n=Date.now(); return [Math.floor(swMs()/1000), Math.floor(elapsedQ(b,0,'q1')/1000), db.sw.adj]; })()"); assert d[0] == d[1] and -1000 < d[2] <= 0, d; p.wait_for_timeout(350)
+    ev("ACT.stopAll()")
     assert not errs, errs
     br.close()
 srv.shutdown(); print("read ok")

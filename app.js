@@ -123,9 +123,10 @@ function nextUp(w = swOpen ? swCur() : db.sw){
   const q = ids.slice(Math.max(0, i)).find(un) || ids.find(un); return q ? {book:b.id, round:b.cur, q, ...(read ? {read:1} : {})} : null;
 }
 // 上の時計のほうを、計測中の問題に合わせる（2 つの数字が同時に変わるように）。
-// adj = 合わせるために足してある分。いつも 0〜1 秒未満に置き直すので、何回切りかえてもたまらず、中の問題の合計より短くもならない
+// adj = 合わせるために足し引きしてある分（−1 秒〜＋1 秒）。いつも置き直すので、何回切りかえてもたまらず、中の問題の合計より短くもならない
+// 時計のほうが長いとき（数ミリ秒でも）は、1 秒近く足さずに、端数を引いて合わせる（2026-12-30 に 1 秒ずれて見えたため）
 function alignSw(now = Date.now()){ const r = db.running, w = db.sw, b = r && B(r.book); if(!b || !w || !w.run) return;
-  const raw = w.acc + now - w.run - (w.adj || 0), q = (item(b, r.round, r.q)[r.read ? 'rt' : 't'] || 0) + now - r.start, adj = (((q - raw) % 1000) + 1000) % 1000;
+  const raw = w.acc + now - w.run - (w.adj || 0), q = (item(b, r.round, r.q)[r.read ? 'rt' : 't'] || 0) + now - r.start, adj = raw >= q ? -((raw - q) % 1000) : (q - raw) % 1000;
   w.acc += adj - (w.adj || 0); w.adj = adj; }
 function swStart(){ const t = Date.now(); if(!db.sw) db.sw = {ss:t, ...swSel, acc:0}; db.sw.run = t; }
 function swStop(){ const now = Date.now(); stopQ(now); if(db.sw && db.sw.run){ db.sw.acc += now - db.sw.run; db.sw.run = 0; } }   // 休けいなので、計測中の問題も止める
