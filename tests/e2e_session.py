@@ -44,7 +44,7 @@ with sync_playwright() as pw:
     ev("ACT.openSw()"); p.click('#swDone'); p.click('[data-act="swAdd"][data-n="5"]'); [p.click('[data-act="swAdd"][data-n="-1"]') for _ in range(2)]; p.fill('#swNote', '置換積分'); p.click('#swDone')
     L = ev("db.log"); assert len(L) == 1 and L[0]["ms"] == 37 * 60000 and L[0]["book"] == "f" and L[0]["note"] == '置換積分' and "manual" not in L[0], L
     assert "Focus Gold 数学III 37分 を記録しました" in toast() and not ev("db.sw") and "今日 37分" in bar() and not p.is_visible('#sw')
-    assert ev("tab") == 'home' and p.locator('#v-home .hrec.flash').count() == 1 and "37分" in p.inner_text('#v-home .hrec.flash'), "記録したら、ホームのさいきんの記録へ"
+    assert ev("tab") == 'home' and p.locator('#v-home .hrec.flash').count() == 1 and "37分" in p.inner_text('#v-home .hrec.flash'), "記録したら、ホームの今日の記録へ"
     # 終わりが今より先になる分は、始まりを前にずらす
     p.click('#sbar'); p.click('.swgo'); go(2); p.click('#swDone'); p.click('[data-act="swAdd"][data-n="5"]'); p.click('#swDone'); l = ev("db.log.at(-1)"); assert l["ms"] == 420000 and l["d"] + l["ms"] == ev("NOW")
     # 1 分に届かないときは、そのままでは記録しない / リセット
@@ -116,10 +116,12 @@ with sync_playwright() as pw:
     p.click('.tile[data-q="239"]'); p.click('#startQ'); go(4); assert p.inner_text('#watch') == "4:00" and clock() == "16:00" and "239 4:00" in bar()
     ev("()=>{ stopQ(); db.sw=null; ACT.openSw({book:'f'}); }"); assert "問題の一覧" in p.inner_text('.swsecs'); ev("ACT.openSw({sub:'e'})"); assert p.locator('.swsecs').count() == 0; close()
     # ホームに、さいきんの記録が 1時間30分 のように出る。1 分未満は出さない。押すと直せる
-    ev("()=>{ db.log.push({d:NOW,ms:3000,sub:'m',book:'f'},{d:NOW,ms:92*60000,sub:'m',book:'g',note:'区分求積法'}); bookId=openQ=null; tab='home'; renderAll(); }"); t = p.locator('.hrec').all_inner_texts(); assert "1時間32分" in t[0] and "青い問題集" in t[0] and "区分求積法" in t[0] and not any("\n0分" in x for x in t) and len(t) == 3, t
+    ev("()=>{ db.log.push({d:NOW,ms:3000,sub:'m',book:'f'},{d:NOW,ms:92*60000,sub:'m',book:'g',note:'区分求積法'}); bookId=openQ=null; tab='home'; renderAll(); }"); t = p.locator('.hrec').all_inner_texts(); assert any("1時間32分" in x and "青い問題集" in x and "区分求積法" in x for x in t) and not any("\n0分" in x for x in t) and any("1分未満" in x for x in t) and len(t) == ev("db.log.filter(l=>!l.fix&&dayKey(l.d)===today()).length"), t
     p.click('#v-home [data-act="openRecs"]'); assert p.is_visible('#recs') and ev("tab") == 'log', "ホームの「すべての記録を見る」で一覧が開く"; p.click('#tabs [data-tab="home"]'); assert not p.is_visible('#recs')
     # 日ごとに見出し（今日・昨日・日付と、その日の合計）でまとめる
-    hd = p.locator('#v-home .hday').all_inner_texts(); assert hd[0].startswith("今日") and "合計" in hd[0] and len(hd) == ev("new Set(db.log.filter(l=>!l.fix&&l.ms>=60000).sort((a,b)=>b.d-a.d).slice(0,3).map(l=>dayKey(l.d))).size"), hd
+    # 今日の記録だけを全部出す。見出しに今日の合計（ほかの日の記録は出さない）
+    hd = p.locator('#v-home .hday').all_inner_texts(); assert len(hd) == 1 and hd[0].startswith("今日の記録") and ev("fmtH(db.log.filter(l=>dayKey(l.d)===today()).reduce((a,l)=>a+l.ms,0))") in hd[0], hd
+    ev("()=>{ db.log.push({d:NOW-864e5,ms:600000,sub:'m',book:'f',note:'きのうの分'}); renderAll(); }"); assert "きのうの分" not in p.inner_text('#v-home'); ev("()=>{ db.log.pop(); renderAll(); }")
     p.click('.hrec >> nth=0'); assert "記録を直す" in p.inner_text('#form'); p.locator('#form button', has_text='やめる').or_(p.locator('#form button', has_text='キャンセル')).first.click(); ev("()=>{ db.log.splice(-2); save(); renderAll(); }")
     # 記録の一覧にメモも出る
     ev("()=>{ bookId=openQ=null; tab='log'; renderAll(); }"); p.click('#v-log [data-act="openRecs"] >> nth=0'); assert p.locator('.rec').count() == n and "置換積分" in p.inner_text('#recList'); shot("recs"); p.click('[data-act="closeRecs"]')

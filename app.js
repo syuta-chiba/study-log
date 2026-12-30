@@ -287,17 +287,16 @@ function renderSw(){
 const getMin = () => Number($('#swH').value) * 60 + Number($('#swM').value);
 function setMin(n){ n = Math.max(0, Math.min(1440, n)); $('#swH').value = Math.floor(n / 60); $('#swM').value = n % 60; }
 
-/* ---------- ホーム ---------- */
 // ホームの「さいきんの記録」（スタプラのタイムラインと同じ形）。1 分未満のものと、前の版の時間の直しは出さない
+// ホームには今日の記録を全部出す（新しい順）。見出しの合計と、並んだ記録の合計が合うように（2026-12-30 本人の希望）
 function homeRecs(){
-  const rs = db.log.map((l, i) => ({l, i})).filter(x => !x.l.fix && x.l.ms >= 60000).sort((a, b) => b.l.d - a.l.d).slice(0, 3); if(!rs.length) return '';
-  // 日ごとにまとめて、見出し（日付とその日の合計）を付ける（2026-12-30 本人の希望）
-  const days = []; rs.forEach(x => { const k = dayKey(x.l.d), g = days.at(-1); if(g && g.k === k) g.rs.push(x); else days.push({k, rs:[x]}); });
-  const y = dayKey(Date.now() - 864e5), tot = k => db.log.reduce((a, l) => a + (dayKey(l.d) === k ? l.ms : 0), 0);
-  return '<h2>さいきんの記録</h2>' + days.map(g => `<div class="hday"><span>${g.k === today() ? '今日 ' : g.k === y ? '昨日 ' : ''}${dayLabel(g.k)}</span><span>合計 <b>${fmtH(tot(g.k))}</b></span></div><div class="hrecs">`
-    + g.rs.map(({l, i}) => { const b = recBook(l);
-    return `<button class="hrec" data-act="editRec" data-i="${i}">${coverHtml(b)}<span class="r"><span class="nm">${dot(l.sub)}${esc(b ? b.name : subName(l.sub))}</span><b>${fmtH(l.ms)}</b>${recNoTime(l) ? '' : `<span class="tm">${hhmm(l.d)}</span>`}${l.note ? `<span class="nt">${esc(l.note)}</span>` : ''}</span></button>`; }).join('') + '</div>').join('')
-    + '<button class="btn wide" data-act="openRecs">すべての記録を見る</button>';
+  const t = today(), rs = db.log.map((l, i) => ({l, i})).filter(x => !x.l.fix && dayKey(x.l.d) === t).sort((a, b) => b.l.d - a.l.d);
+  const tot = db.log.reduce((a, l) => a + (dayKey(l.d) === t ? l.ms : 0), 0);
+  return `<h2 class="hday">今日の記録${rs.length ? `<span>合計 <b>${fmtH(tot)}</b></span>` : ''}</h2>`
+    + (rs.length ? '<div class="hrecs">' + rs.map(({l, i}) => { const b = recBook(l);
+    return `<button class="hrec" data-act="editRec" data-i="${i}">${coverHtml(b)}<span class="r"><span class="nm">${dot(l.sub)}${esc(b ? b.name : subName(l.sub))}</span><b>${l.ms < 60000 ? '1分未満' : fmtH(l.ms)}</b>${recNoTime(l) ? '' : `<span class="tm">${hhmm(l.d)}</span>`}${l.note ? `<span class="nt">${esc(l.note)}</span>` : ''}</span></button>`; }).join('') + '</div>'
+      : '<div class="note empty">今日の記録は、まだありません</div>')
+    + (db.log.length ? '<button class="btn wide" data-act="openRecs">すべての記録を見る</button>' : '');
 }
 function renderHome(){
   const t = today(), m = studyByDay();
@@ -1048,7 +1047,7 @@ const ACT = {
     if(at + ms > now) at = Math.max(kd(date).getTime(), now - ms);      // 終わりが今より先になるときは、いま終わったことにする（日付は変えない）
     db.log.push({d:at, ms, sub:b ? b.subjectId : x.sub, ...(b ? {book:b.id} : {}), ...(swFrom ? {} : {manual:1, hm:1}), ...(note ? {note} : {})});
     if(swFrom){ db.sw = null; closeChunks(); } swOpen = false; save();
-    // 記録したら、ホームの「さいきんの記録」へ移って、入ったことを見せる（2026-12-27 本人の希望）
+    // 記録したら、ホームの「今日の記録」へ移って、入ったことを見せる（2026-12-27 本人の希望）
     leaveQ(); tab = 'home'; bookId = null; openQ = null; anaOpen = false; recOpen = false; Chat.open = false; renderAll(); Chat.draw();
     const e = $('#v-home .hrec[data-i="' + (db.log.length - 1) + '"]');
     if(e){ e.scrollIntoView({block:'center'}); e.classList.add('flash'); setTimeout(() => e.classList.remove('flash'), 2400); } else window.scrollTo(0, 0);
