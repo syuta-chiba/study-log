@@ -31,11 +31,11 @@ with sync_playwright() as pw:
     p.click('#sbar'); go(3); assert not ev("db.sw") and watch() == "00:00:00" and p.is_disabled('#swDone') and p.is_disabled('.swreset')
     p.click('.swpick'); shot("pick"); p.click('#form [data-book="f"]'); assert not ev("db.sw") and "Focus Gold" in p.inner_text('.swpick'); shot("ready")
     p.click('.swgo'); go(10); assert watch() == "00:10:00" and p.is_disabled('.swreset'); shot("run")
-    p.click('.swgo'); go(30); assert watch() == "00:10:00" and p.inner_text('.swgo') == "記録する" and "再開" in p.inner_text('.swsub') and ev("db.log.length") == 0, "止めても記録に入らない"; shot("paused")
-    p.click('.swgo'); assert minutes() == 10 and ev("db.log.length") == 0, "一時停止中の大きいボタンは「記録する」（手動入力の画面へ）"; p.click('#sw [data-k="sw"]')
+    p.click('.swgo'); go(30); assert watch() == "00:10:00" and p.inner_text('.swgo') == "再開" and "記録する" in p.inner_text('.swsub') and ev("db.log.length") == 0, "止めても記録に入らない"; shot("paused")
+    p.click('.swsub [data-act="swDone"]'); assert minutes() == 10 and ev("db.log.length") == 0, "一時停止中の「記録する」で手動入力の画面へ（大きいボタンは再開）"; p.click('#sw [data-k="sw"]')
     close(); assert clock() == "10:00" and "一時停止中" in bar() and "今日 0分" in bar(); shot("bar")
     keep = ev("NOW"); p.reload(); ev("n=>{ window.NOW=n; Date.now=()=>window.NOW; renderAll(); }", keep); assert clock() == "10:00", "開き直しても残る"
-    ev("ACT.openSw()"); p.click('.swsub [data-act="swGo"]'); go(24.7)
+    ev("ACT.openSw()"); p.click('.swgo'); go(24.7)
     # 完了 → 時間（秒は切り捨て）を直す → 記録
     p.click('#swDone'); assert minutes() == 34 and ev("db.log.length") == 0 and "00:34:42" in p.inner_text('#sw')
     for n in ("5", "-1", "-1"): p.click(f'[data-act="swAdd"][data-n="{n}"]')

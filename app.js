@@ -269,9 +269,9 @@ function renderSw(){
   if(!rec){ $('#swBody').innerHTML = pick + `<div class="watch${on ? ' on' : ''}" data-live="sw">${hms(swMs())}</div>
     ${mb ? `<button class="btn swq" data-act="openRun">${esc(labOf(mb, mid))} ${r ? (r.read ? 'を読み中' : 'を計測中') : elapsedOf(mb, mid) ? 'のつづき' : mid.read ? 'から読む' : 'から始める'} ${r || elapsedOf(mb, mid) ? `<b${r ? ' data-live="rq"' : ''}>${fmt(elapsedOf(mb, mid))}</b> ` : ''}›</button>` : ''}
     ${swSecs()}
-    ${w && !on ? `<button class="btn swgo" data-act="swDone">記録する</button>
-    <div class="swsub"><button class="btn swreset" data-act="swGo">再開</button><button class="btn swreset" data-act="swReset">リセット</button></div>
-    <div class="hint swst">「記録する」で、時間を確かめてから記録します</div>`      // 一時停止中は、記録するのがふつう（2026-12-27 本人の希望）
+    ${w && !on ? `<button class="btn swgo" data-act="swGo">再開</button>
+    <div class="swsub"><button class="btn swreset swrec" data-act="swDone">記録する</button><button class="btn swreset" data-act="swReset">リセット</button></div>
+    <div class="hint swst">終わったら「記録する」（右上の「完了」も同じ）</div>`      // 一時停止中も、大きいボタンは再開（2027-01-01 本人の希望）。記録は下に
     : `<button class="btn swgo${on ? ' on' : ''}" data-act="swGo">${on ? '一時停止' : 'スタート'}</button>
     <button class="btn swreset" data-act="swReset" disabled>リセット</button>
     <div class="hint swst">終わったら、右上の「完了」から記録します</div>`}`; return; }
