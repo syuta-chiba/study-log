@@ -1024,7 +1024,8 @@ const ACT = {
     if(w && x && ((x.book || '') !== ((B(w.book) || {}).id || '') || (!x.book && x.sub !== w.sub))) toast(`「${swName(w)}」の計測が残っています。先に記録するか、リセットしてください`);
     swSel = x || (c ? {sub:c.subjectId, book:c.id} : null); swTab = 'sw'; swFrom = false; swOpen = true; $('#swBody').innerHTML = ''; renderAll(); $('#sw').scrollTo(0, 0); },
   // 上のバー: 計測中・一時停止中なら、次にやる問題へ。問題の画面にいるときや、次の問題がないときは、記録の入力を開く
-  bar(){ const m = !openQ && nextUp(), b = m && B(m.book); if(b && b.rounds[m.round]) ACT.openRun(); else ACT.openSw(); },
+  // 上のバーは、いつも「記録の入力」を開く（問題へ勝手に飛ばない。2027-01-01 本人の希望）。次の問題へは、そこの「〇〇 から始める」から
+  bar(){ ACT.openSw(); },
   closeSw(){ swOpen = false; renderAll(); },      // 計測中・一時停止中のものは残る
   swTab(d){ if(d.k === swTab) return; swTab = d.k; swFrom = false; if(db.sw) swSel = {sub:swSub(db.sw), ...(B(db.sw.book) ? {book:db.sw.book} : {})}; $('#swBody').innerHTML = ''; renderAll(); },
   swSec(d){ leaveQ(); const x = swCur(), b = x && B(x.book); if(!b) return;

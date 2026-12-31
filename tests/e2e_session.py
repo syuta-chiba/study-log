@@ -74,17 +74,19 @@ with sync_playwright() as pw:
         p.set_viewport_size({"width":wd,"height":664}); ev("ms=>{ const w=$('#watch'); setWatch(w, fmt(ms)); }", ms)
         g = ev("(()=>{ const r=document.createRange(); r.selectNodeContents($('#watch')); const t=r.getBoundingClientRect(), b=$('#stopAll').getBoundingClientRect(); return [b.left-t.right, innerWidth-b.right, t.left] })()"); assert g[0] >= 4 and g[1] >= 8 and g[2] >= 0, (wd, ms, g)
     p.set_viewport_size({"width":390,"height":844}); ev("renderAll()")
-    # 上のバー: 途中の問題（○×△ がまだ）があれば、その問題へ。もう一度押すと記録の入力
+    # 上のバーは、いつも記録の入力を開く（問題へ勝手に飛ばない）。次の問題へは「〇〇 から始める / のつづき」から
     tap = lambda: p.click('#sbar'); at = lambda: ev("[$('#detail').classList.contains('show') ? openQ : null, swOpen]"); away = lambda t='log': ev("t=>{ bookId=openQ=null; tab=t; renderAll(); }", t)
-    ev("()=>{ db.running=null; db.sw=null; ['例題3','例題4'].forEach(q=>delete B('f').rounds[0].items[q]); goQ('例題3'); }"); p.click('#startQ'); go(2); away(); tap(); assert at() == ["例題3", False], "計測中"
-    p.click('#stopAll'); away('books'); tap(); assert at() == ["例題3", False] and not ev("db.running") and ev("db.sw.run") == 0, "飛ぶだけで、時計は動かさない"; tap(); assert at() == ["例題3", True] and "例題3 のつづき 2:00" in p.inner_text('#sw')
-    close(); ev("goQ('例題4')"); tap(); assert at() == ["例題4", True], "ほかの問題を見ているときは飛ばない"; p.click('[data-act="openRun"]'); assert at() == ["例題3", False]
-    ev("()=>{ delete db.last; B('f').rounds[0].items['例題3'].s=NOW+1; }"); away(); tap(); assert at() == ["例題3", False], "前の版の記録"
-    p.click('.dm.t'); away(); tap(); assert at() == ["例題4", False] and not ev("db.running") and ev("db.sw.run") == 0, "印を付けたら、次のまだの問題へ"; tap(); assert "例題4 から始める" in p.inner_text('#sw'); close()
-    ev("()=>{ const t=B('f').rounds[0].items; window.keepT=JSON.stringify(t); t['例題4']={t:0,m:'x'}; t['例題1'].m=null; }"); away(); tap(); assert at() == ["例題5", False], "前のとばした問題より、後ろが先"
-    ev("()=>{ B('f').rounds[0].items['例題5']={t:0,m:'o'}; }"); away(); tap(); assert at() == ["例題1", False], "後ろがなければ、残っている問題へ"
+    def nxt():
+        tap(); assert at() == [None, True] or at()[1], at(); p.click('[data-act="openRun"]'); return at()
+    ev("()=>{ db.running=null; db.sw=null; ['例題3','例題4'].forEach(q=>delete B('f').rounds[0].items[q]); goQ('例題3'); }"); p.click('#startQ'); go(2); away(); assert nxt() == ["例題3", False], "計測中"
+    p.click('#stopAll'); away('books'); tap(); assert at() == [None, True] and not ev("db.running") and ev("db.sw.run") == 0 and "例題3 のつづき 2:00" in p.inner_text('#sw'), "飛ばずに記録の入力。時計は動かさない"
+    close(); ev("()=>{ bookId='f'; renderAll(); goQ('例題4'); }"); tap(); assert at() == ["例題4", True], ("問題の画面でも記録の入力", at(), ev("[bookId,tab]")); p.click('[data-act="openRun"]'); assert at() == ["例題3", False]
+    ev("()=>{ delete db.last; B('f').rounds[0].items['例題3'].s=NOW+1; }"); away(); assert nxt() == ["例題3", False], "前の版の記録"
+    p.click('.dm.t'); away(); assert nxt() == ["例題4", False] and not ev("db.running") and ev("db.sw.run") == 0, "印を付けたら、次のまだの問題へ"; tap(); assert "例題4 から始める" in p.inner_text('#sw'); close()
+    ev("()=>{ const t=B('f').rounds[0].items; window.keepT=JSON.stringify(t); t['例題4']={t:0,m:'x'}; t['例題1'].m=null; }"); away(); assert nxt() == ["例題5", False], "前のとばした問題より、後ろが先"
+    ev("()=>{ B('f').rounds[0].items['例題5']={t:0,m:'o'}; }"); away(); assert nxt() == ["例題1", False], "後ろがなければ、残っている問題へ"
     ev("()=>{ ['例題1','例題2'].forEach(q=>B('f').rounds[0].items[q].m='o'); }"); away(); tap(); assert at() == [None, True] and p.locator('.swq').count() == 0, "全部済みなら記録の入力"; close(); ev("()=>{ B('f').rounds[0].items=JSON.parse(keepT); }")
-    ev("()=>{ db.last={book:'f',round:0,q:'例題99'}; }"); tap(); assert at() == ["例題4", False], "消えた問題"; ev("()=>{ db.sw=null; renderAll(); goQ('例題2'); }")
+    ev("()=>{ db.last={book:'f',round:0,q:'例題99'}; }"); assert nxt() == ["例題4", False], "消えた問題"; ev("()=>{ db.sw=null; renderAll(); goQ('例題2'); }")
     # iPhone アプリの中では、計測の様子がアプリに伝わる（ロック画面の表示用）。変わったときだけ
     ev("()=>{ window.told=[]; window.ReactNativeWebView={postMessage:m=>told.push(JSON.parse(m))}; db.sw=null; db.running=null; bookId='f'; openQ='例題2'; renderAll(); renderAll(); }"); assert ev("told") == [{"type":"sw","sw":None}]
     p.click('#startQ'); m = ev("told.at(-1).sw"); assert ev("told.length") == 2 and m["name"] == "Focus Gold 数学III" and m["sub"] == "例題2 を計測中" and not m["paused"] and m["color"].startswith('#') and ev("NOW - told.at(-1).sw.start === swMs()"), m
