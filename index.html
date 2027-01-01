@@ -175,6 +175,8 @@ td.o{color:var(--o)} td.x{color:var(--x)} td.t{color:var(--t)}
 #chat{z-index:22; overflow:hidden} #chatList{flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; padding-bottom:12px; -webkit-user-select:text; user-select:text}
 .cm{max-width:88%; margin:0 0 12px; clear:both} .cm .tx{white-space:pre-wrap; overflow-wrap:anywhere; background:var(--card); border-radius:14px; padding:10px 13px; font-size:15px; line-height:1.65} .cm>.hint{margin:3px 6px}
 .cm.me{margin-left:auto; width:fit-content} .cm.me .tx{background:var(--run); color:#fff} .cm.me>.hint{text-align:right} .cm.err .tx{color:var(--x)}
+/* Claude の返事は吹き出しにせず、横幅いっぱい・大きめの字で（Gemini と同じくらい。2027-01-02 本人の希望） */
+.cm.ai{max-width:none} .cm.ai .tx{background:none; padding:2px 4px; font-size:17px; line-height:1.8} .cm.ai .csteps{margin-left:4px}
 .chatfoot{border-top:1px solid var(--line); background:var(--bg); padding:8px 12px calc(env(safe-area-inset-bottom) + 10px)} .chatq{display:flex; gap:6px; overflow-x:auto; margin-bottom:8px} .chatq .btn{flex:none}
 .chatin{display:flex; gap:8px; align-items:flex-end} .chatin textarea{flex:1; min-width:0; font:inherit; font-size:16px; line-height:1.4; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--fg); resize:none; field-sizing:content; max-height:130px}
 .memo-tx{white-space:pre-wrap; overflow-wrap:anywhere; max-height:55vh; overflow-y:auto; line-height:1.65; -webkit-user-select:text; user-select:text}
@@ -294,6 +296,8 @@ h2.fold{display:flex; align-items:center; justify-content:space-between; cursor:
 .cpic{position:relative; flex:none} .cpic img{width:64px; height:64px; object-fit:cover; border-radius:10px; display:block} .cpic button{position:absolute; top:-6px; right:-6px; width:24px; height:24px; border-radius:50%; border:none; background:rgba(0,0,0,.7); color:#fff; font-size:13px; line-height:24px; padding:0}
 .cimgs{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:4px} .cm.me .cimgs{justify-content:flex-end} .cimgs img{width:120px; height:120px; object-fit:cover; border-radius:12px; background:var(--line); display:block}
 .bigimg{width:100%; max-height:70vh; object-fit:contain; border-radius:12px; display:block; margin-bottom:8px}
+.csteps{margin:0 4px 6px; font-size:12.5px; line-height:1.45; color:var(--sub)} .cst{display:flex; gap:6px; margin-bottom:3px} .cst .dot{color:var(--o); flex:none; font-size:10px; line-height:18px} .cst b{font-weight:600; color:var(--fg); overflow-wrap:anywhere; font-family:ui-monospace,Menlo,monospace; font-size:12px} .cst .r{display:block}
+.cspin{font-size:13px; color:var(--sub); margin:2px 6px} .cspin .star{color:#d97757; display:inline-block; animation:spin 2s linear infinite} .cspin .meta{margin-left:4px} @keyframes spin{to{transform:rotate(360deg)}}
 </style>
 </head>
 <body>
@@ -395,6 +399,6 @@ h2.fold{display:flex; align-items:center; justify-content:space-between; cursor:
 <div class="toast" id="toast"></div>
 <input type="file" id="bkFile" accept=".json,application/json" style="display:none">
 
-<script src="app.js?v=20270101033844" id="appjs"></script>
+<script src="app.js?v=20270102001757" id="appjs"></script>
 </body>
 </html>

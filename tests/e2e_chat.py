@@ -36,7 +36,10 @@ if ims and p.rstrip().endswith('見てから答えてください）'):
 if p.rstrip().endswith('本人: ながれ'):
   d=pathlib.Path('records'); assert '合計' in (d/'monthly.csv').read_text(encoding='utf-8') and '符号ミス' in (d/'problems.csv').read_text(encoding='utf-8') and 'ながれ' in ''.join(f.read_text(encoding='utf-8') for f in pathlib.Path('talks').iterdir())
   E=lambda **k: print(json.dumps({'type':'stream_event','event':k}),flush=True)
-  E(type='message_start'); E(type='content_block_start',content_block={'type':'tool_use','name':'Grep'}); time.sleep(2)
+  E(type='message_start'); E(type='content_block_start',content_block={'type':'tool_use','name':'Grep'})
+  print(json.dumps({'type':'assistant','message':{'content':[{'type':'tool_use','id':'tu1','name':'Grep','input':{'pattern':'区分','path':str(pathlib.Path.cwd()/'records')}}]}}),flush=True)
+  print(json.dumps({'type':'user','message':{'content':[{'type':'tool_result','tool_use_id':'tu1','content':'a\\nb\\nc'}]}}),flush=True)
+  E(type='message_delta',usage={'output_tokens':42}); time.sleep(2)
   E(type='message_start')
   for x in ('とちゅう','まで'): E(type='content_block_delta',delta={'type':'text_delta','text':x})
   time.sleep(2.5); print(json.dumps({'type':'assistant','message':{'usage':{'input_tokens':5}}})); print(json.dumps({'type':'result','result':'とちゅうまでと、おわり','usage':{'input_tokens':999}})); sys.exit()
@@ -120,8 +123,10 @@ try:
         say("roll001", "まだ話す"); j = call("log")[1]; assert [m["role"] for m in j["msgs"]] == ["sys", "me", "ai"] and "長くなった" in j["msgs"][0]["text"] and len(j["talks"]) == 2, j
         p.evaluate("Chat.load()"); p.wait_for_timeout(500); assert "返事です" in ev("Chat.cfg.last.text")
         # 書いている途中が見える → 終わったら全部
-        p.fill("#chatIn", "ながれ"); p.click("#chatSend"); p.wait_for_function("document.querySelector('#chatLive')?.textContent.includes('調べています')"); p.wait_for_function("document.querySelector('#chatLive')?.textContent==='とちゅうまで'")
-        p.wait_for_function("!document.querySelector('#chatLive') && document.querySelector('#chatList').textContent.includes('おわり')"); assert call("log")[1]["talk"]["tok"] == 5
+        p.fill("#chatIn", "ながれ"); p.click("#chatSend"); p.wait_for_function("document.querySelector('#chatLive')?.textContent.includes('調べています')")
+        # Claude Code と同じ形で、調べたことと秒数・トークン数が出る。終わっても返事の上に残る
+        p.wait_for_function("(t=>t.includes('Search(pattern: \"区分\", path: \"records\")') && t.includes('3 件見つかりました') && t.includes('42 トークン'))(document.querySelector('#chatLive')?.textContent||'')"); p.wait_for_function("document.querySelector('#chatLive .tx')?.textContent==='とちゅうまで' && document.querySelector('#chatLive').textContent.includes('書いています')")
+        p.wait_for_function("!document.querySelector('#chatLive') && document.querySelector('#chatList').textContent.includes('おわり')"); assert "3 件見つかりました" in p.inner_text('.cm.ai >> nth=-1 >> .csteps') and [m for m in call("log")[1]["msgs"] if m["role"] == "ai"][-1]["steps"][0]["r"] == "3 件見つかりました"; assert call("log")[1]["talk"]["tok"] == 5
         ar = json.loads(Path(str(T / "prompt.txt") + ".args").read_text()); tl = ar[ar.index("--tools") + 1]; assert tl == "Read,Grep,Glob,WebSearch" and ar[ar.index("--model") + 1] == "opus", ar
         assert call("live", key="x")[0] == 401
         # 画像を送る: えらぶ → 小さく見える → はずせる → 文なしでも送れる → Claude が work/img/ の画像を読む → 吹き出しに出る

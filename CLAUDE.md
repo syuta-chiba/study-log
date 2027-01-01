@@ -80,6 +80,7 @@
 - アプリの中で、記録を見た Claude と話せます（本人専用）。画面は `app.js` の `Chat`（ホームのいちばん上の `Chat.card()`、`#chat`、設定の「Claude との対話」）。サーバーは VPS で動く `chat/server.py`（127.0.0.1:8793、外へは Caddy の `/study-chat/*`）で、`claude -p` を呼びます（サブスク枠、対話は Opus、混んでいれば Sonnet。覚え書きの書き直しは Sonnet）。
 - **自分で調べる**（2026-12-26 本人の希望。Claude Code に近づける）: 対話の Claude には Read・Grep・Glob・WebSearch だけを渡します。`--restricted` で、コマンドは動かせず、読めるのは `~/.study-chat/work/` の中だけです。話すたびに `write_files()` が、日・週・月×教材の合計、1 件ずつの記録、問題の記録、対話の原文をそこへ書き出します。**書く道具・Bash は渡さないこと**（合言葉が漏れたとき、VPS 全体に届いてしまうため）。
 - **画像**（2026-12-31 本人の希望）: 対話の 📷 で 1 回 4 枚まで。アプリが長い辺 1600px の JPEG に縮めて `POST ask` の `imgs`（data URL）で送り、サーバーが `~/.study-chat/work/img/<発言id>-<n>.jpg` に置きます（Claude が Read で見る。study-data には入れない）。発言には `imgs`（ファイル名）が付き、アプリは `GET img/<名前>` を合言葉付きで読んで出します（`Chat.fillImgs()`）。
+- **調べている様子は Claude Code と同じ形**（2027-01-02 本人の希望）: `stream-json` の道具の呼び出しと結果から `step_of()` / `result_of()` が「● Read(records/daily.csv) ⎿ 412 行を読みました」の行を作り、`LIVE.steps` に入れます。考えている間は「✻ 考えています…（14秒 · ↓ 380 トークン）」。調べた行と秒数は返事（`steps`・`secs`）にも残します。考えている中身（thinking）は CLI が空で返すので出せません。Claude の返事は吹き出しにせず、横幅いっぱい・17px。
 - 返事の途中は `LIVE` に入り、アプリが `GET live` を約 1 秒ごとに見て出します（`Chat.watch()`）。
 - `SYSTEM` や道具を変えたら `VER` を増やすこと。会話は始めたときの決まりのまま続くためです。
 - サーバーは記録（study-data の `data.json`）を**読むだけ**です。数字は `summary()` が Python で計算して渡します。**アプリの数え方（`probs()` など）を変えたら `books_q()` も合わせること。**

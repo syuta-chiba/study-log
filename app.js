@@ -1544,7 +1544,11 @@ const Chat = {
     if(el){ const near = box.scrollHeight - box.scrollTop - box.clientHeight < 120, h = this.liveHtml(); if(el.innerHTML !== h){ el.innerHTML = h; if(near) box.scrollTop = box.scrollHeight; } }
     this.timer = setTimeout(() => this.watch(), 900);
   },
-  liveHtml(){ const l = this.live; return l.text ? `<div class="tx">${this.text(l.text)}<span class="cur"></span></div>` : `<div class="tx hint">${esc(l.doing || '記録を見て考えています')}…</div>`; },
+  // Claude Code と同じ形: 調べたこと（⏺ Read(…) ⎿ 12 行を読みました）、考えている間は ✻ と秒数・トークン数、書き始めたら本文
+  stepsHtml(st){ return (st || []).length ? '<div class="csteps">' + st.map(x => `<div class="cst"><span class="dot">●</span><span><b>${esc(x.t)}</b>${x.r ? `<span class="r">⎿ ${esc(x.r)}</span>` : ''}</span></div>`).join('') + '</div>' : ''; },
+  liveHtml(){ const l = this.live, meta = [l.sec ? l.sec + '秒' : '', l.out ? '↓ ' + l.out.toLocaleString() + ' トークン' : ''].filter(Boolean).join(' · ');
+    return this.stepsHtml(l.steps) + (l.text ? `<div class="tx">${this.text(l.text)}<span class="cur"></span></div>` : '')
+      + `<div class="cspin"><span class="star">✻</span> ${esc(l.text ? '書いています' : l.doing || '考えています')}…${meta ? `<span class="meta">（${meta}）</span>` : ''}</div>`; },
   async send(text){
     if(this.sending) return; const pics = this.pics; const m = {id:Date.now().toString(36) + Math.random().toString(36).slice(2, 10), role:'me', text, at:Date.now(), ...(pics.length ? {local:pics} : {})};
     this.sending = m; this.err = ''; this.live = {}; $('#chatIn').value = ''; this.pics = []; this.drawPics(); this.draw(true);
@@ -1576,7 +1580,7 @@ const Chat = {
     const ms = this.msgs().slice(), box = $('#chatList'); if(this.sending) ms.push({...this.sending, wait:1});
     const wait = this.cfg.busy || ms.some(m => m.wait), sig = JSON.stringify([ms, this.err]); $('#chatSend').disabled = wait; if(sig === this.sig && !bottom) return; this.sig = sig;
     const near = bottom || box.scrollHeight - box.scrollTop - box.clientHeight < 120;
-    box.innerHTML = (ms.length ? ms.map(m => m.role === 'sys' ? `<div class="cm sys hint">${esc(m.text)}</div>` : `<div class="cm ${m.role}">${m.daily ? '<div class="hint">朝のひとこと</div>' : ''}${this.imgsHtml(m)}${m.text ? `<div class="tx">${this.text(m.text)}</div>` : ''}<div class="hint">${this.when(m.at)}</div></div>`).join('') : '<div class="note">記録を見ながら答えます。たとえば「今日は何をやればいい？」と聞いてみてください</div>')
+    box.innerHTML = (ms.length ? ms.map(m => m.role === 'sys' ? `<div class="cm sys hint">${esc(m.text)}</div>` : `<div class="cm ${m.role}">${m.daily ? '<div class="hint">朝のひとこと</div>' : ''}${this.imgsHtml(m)}${this.stepsHtml(m.steps)}${m.text ? `<div class="tx">${this.text(m.text)}</div>` : ''}<div class="hint">${this.when(m.at)}${m.secs >= 5 ? ` ・ ${m.secs}秒` : ''}</div></div>`).join('') : '<div class="note">記録を見ながら答えます。たとえば「今日は何をやればいい？」と聞いてみてください</div>')
       + (wait && !ms.some(m => m.role === 'sys' && m.wait) ? `<div class="cm ai" id="chatLive">${this.liveHtml()}</div>` : '') + (this.err ? `<div class="hint late" style="margin:8px 4px">! ${esc(this.err)}</div>` : '');
     if(near) box.scrollTop = box.scrollHeight;
     this.fillImgs(box);

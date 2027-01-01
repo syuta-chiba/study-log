@@ -16,7 +16,7 @@ PORT = int(os.environ.get("STUDY_CHAT_PORT", "8793"))
 ORIGIN = os.environ.get("STUDY_CHAT_ORIGIN", "https://syuta-chiba.github.io")
 REPO, MODEL = "syuta-chiba/study-data", os.environ.get("STUDY_CHAT_MODEL", "opus")      # 対話。覚え書きの書き直し（会話とは別のもの）は sonnet
 VER = 3      # 話し方の決まり（SYSTEM）や道具を変えたら増やす。会話は始めたときの決まりのまま続くので、番号がちがうトークは次に話すとき新しい会話で始め直す（やり取りは渡す）
-TOOLS, LIVE = "Read,Grep,Glob,WebSearch", {}      # LIVE = いま書いている途中の返事 {text, doing}
+TOOLS, LIVE = "Read,Grep,Glob,WebSearch", {}      # LIVE = いま書いている途中の返事 {text, doing, steps, t0, out}。steps = Claude Code と同じ形の、調べたことの行
 BASE, MAX_TEXT, MAX_DAY, KEEP = "/study-chat/", 2000, 80, 3000
 MAX_IMG, IMG_BYTES = 4, 4_000_000      # 1 回に送れる画像の数と、1 枚の大きさ（アプリで縮めてから送る）
 IMG_TYPES = {b"\xff\xd8\xff": "jpg", b"\x89PNG": "png"}
@@ -190,6 +190,27 @@ def write_files(data):
     for k, v in by.items(): (w / "talks" / f"{k}.txt").write_text("\n".join(f"[{ts(m['at']):%m/%d %H:%M}] {'本人' if m['role'] == 'me' else 'あなた'}: {m['text']}{pics(m)}" for m in v if m["role"] in ("me", "ai")), encoding="utf-8")
 
 DOING = {"WebSearch": "ネットで調べています", "Read": "記録を調べています", "Grep": "記録を調べています", "Glob": "記録を調べています"}
+def step_of(b):
+    """道具を使った 1 回を、Claude Code と同じ形の 1 行にする（例: Read(records/daily.csv)）"""
+    n, i = b.get("name"), b.get("input") or {}
+    rel = lambda x: str(x or "").replace(str(HOME / "work") + "/", "")
+    if n == "Read": f = rel(i.get("file_path")); return {"t": "Read(画像)" if f.startswith("img/") else f"Read({f})", "k": "img" if f.startswith("img/") else "read"}
+    if n == "Grep": return {"t": f'Search(pattern: "{i.get("pattern", "")}"' + (f', path: "{rel(i["path"])}"' if i.get("path") else "") + ")", "k": "grep"}
+    if n == "Glob": return {"t": f'Search(pattern: "{i.get("pattern", "")}")', "k": "glob"}
+    if n == "WebSearch": return {"t": f'Web Search("{i.get("query", "")}")', "k": "web"}
+    return {"t": str(n), "k": ""}
+def result_of(k, r):
+    """道具の結果を、Claude Code の ⎿ の行のように短く"""
+    if r.get("is_error"): return "うまくいきませんでした"
+    c = r.get("content"); t = c if isinstance(c, str) else "\n".join(x.get("text", "") for x in (c or []) if isinstance(x, dict))
+    n = len([x for x in t.splitlines() if x.strip()])
+    if k == "img": return "画像を見ました"
+    if k == "read": return f"{n} 行を読みました"
+    if k == "grep": return "見つかりませんでした" if not n or t.startswith("No ") else f"{n} 件見つかりました"
+    if k == "glob": return "見つかりませんでした" if not n or t.startswith("No ") else f"{n} 個のファイル"
+    if k == "web": return "調べました"
+    return ""
+
 def ask_claude(prompt, system=SYSTEM, cap=12000, sid=None, resume=False, live=False):
     """sid がなければ、その場かぎり（道具なし）。あれば、その会話を始める（resume なら続ける）。ask_claude.tok に、今の会話の長さ（トークン）。live なら書いている途中を LIVE に出す"""
     (HOME / "work").mkdir(exist_ok=True)
@@ -211,11 +232,21 @@ def ask_claude(prompt, system=SYSTEM, cap=12000, sid=None, resume=False, live=Fa
                 if k == "stream_event":
                     v = e["event"]; b, d = v.get("content_block") or {}, v.get("delta") or {}
                     if not live: continue
-                    if v["type"] == "message_start": LIVE.update(text="")
+                    if v["type"] == "message_start": LIVE.update(text="", base=LIVE.get("out", 0))
+                    elif v["type"] == "message_delta": LIVE["out"] = LIVE.get("base", 0) + ((v.get("usage") or {}).get("output_tokens") or 0)
                     elif b.get("type") == "tool_use": LIVE.update(text="", doing="画像を見ています" if LIVE.get("img") and b.get("name") == "Read" else DOING.get(b.get("name"), "調べています"))
                     elif b.get("type") == "thinking": LIVE.update(doing="考えています")
                     elif d.get("type") == "text_delta": LIVE.update(text=LIVE.get("text", "") + d["text"])
-                elif k == "assistant": use = (e.get("message") or {}).get("usage") or use
+                elif k == "assistant":
+                    msg = e.get("message") or {}; use = msg.get("usage") or use
+                    if live:
+                        for b in msg.get("content") or []:
+                            if b.get("type") == "tool_use": st = step_of(b); st["id"] = b.get("id"); LIVE.setdefault("steps", []).append(st)
+                elif k == "user" and live:      # 道具の結果
+                    for r in (e.get("message") or {}).get("content") or []:
+                        if isinstance(r, dict) and r.get("type") == "tool_result":
+                            for st in LIVE.get("steps", []):
+                                if st.get("id") == r.get("tool_use_id"): st["r"] = result_of(st.get("k"), r)
                 elif k in (None, "result"): j = e
             p.wait()
         finally: kill.cancel(); p.poll() is None and p.kill()
@@ -296,7 +327,7 @@ def close_talk(auto=False):
 def answer(mid, daily):
     """mid の発言（または朝のひとこと）への返事を、今のトークの続きとして作って足す。1 つずつ順番に"""
     with WORK:
-        tok = 0; LIVE.clear()
+        tok = 0; LIVE.clear(); LIVE["t0"] = time.time()
         try:
             with LOCK: c = load()
             if c["talk"].get("tok", 0) > ROLL and close_talk(auto=True):      # 長くなったトークは、次に話すときに覚え書きへ引き継いで新しくする
@@ -309,7 +340,8 @@ def answer(mid, daily):
                 if m.get("imgs"): LIVE["img"] = 1; tail += f"\n（本人が画像を {len(m['imgs'])} 枚送りました: {'、'.join('img/' + x for x in m['imgs'])}。Read で開いて見てから答えてください）"
             text, tok = talk_turn(c, tail, mid)
             with LOCK: c2 = load(); c2["talk"].update(sid=c["talk"]["sid"], tok=tok, ver=VER) if c2["talk"]["id"] == c["talk"]["id"] else None; store(c2)
-            new = {"role": "ai", "text": text}
+            steps = [{"t": x["t"][:200], "r": x.get("r", "")} for x in LIVE.get("steps", [])][:40]      # 調べたことは返事に残す（Claude Code と同じように、あとから見える）
+            new = {"role": "ai", "text": text, **({"steps": steps} if steps else {}), "secs": int(time.time() - LIVE.get("t0", time.time()))}
         except Exception as e:
             print("ERR", type(e).__name__, str(e)[:200], flush=True)
             if daily: return False
@@ -358,7 +390,8 @@ class H(BaseHTTPRequestHandler):
         if self.path == BASE + "live":      # 書いている途中（1 秒ごとに見に来るので軽く）
             if not self.ok(): return
             with LOCK: busy = any(m.get("wait") for m in load()["msgs"])
-            return self.out(200, {"busy": busy, "text": LIVE.get("text", ""), "doing": LIVE.get("doing", "")})
+            return self.out(200, {"busy": busy, "text": LIVE.get("text", ""), "doing": LIVE.get("doing", ""), "steps": [{"t": x["t"][:200], "r": x.get("r", "")} for x in LIVE.get("steps", [])][-40:],
+                                  "sec": int(time.time() - LIVE["t0"]) if LIVE.get("t0") else 0, "out": LIVE.get("out", 0)})
         if self.path.split("?")[0] != BASE + "log": return self.out(404, {"error": "ありません"})
         if not self.ok(): return
         q = re.search(r"[?&]talk=(t\d+)", self.path)
