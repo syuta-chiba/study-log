@@ -91,6 +91,8 @@ with sync_playwright() as pw:
     ev("()=>{ ACT.openBook({id:'b'}); ACT.openQ({q:'q3'}); }"); assert "1回目 × 1:0" in p.inner_text('#dWhen') and p.locator('.dm.on').count() == 0, p.inner_text('#dWhen')
     p.click('.dm.o'); assert ev(f"{I}.q3.m==='o' && !{I}.q3.mc") and "今回 ○" in p.inner_text('#dWhen') and p.locator('.dm.o.on').count() == 1 and ev("probs(B('b'),B('b').rounds[0]).find(x=>x.base==='q3')?.m ?? 'o'") == 'o'
     p.click('.dm.o'); assert ev(f"{I}.q3.m==='x' && {I}.q3.mc===1") and "今回" not in p.inner_text('#dWhen') and p.locator('.dm.on').count() == 0
+    # 回ごとの時間・印などは「詳細」を押したときだけ出る
+    assert not p.is_visible('#dWhen'); p.click('#dMore'); assert p.is_visible('#dWhen') and "1回目" in p.inner_text('#dWhen'); p.click('#dMore'); assert not p.is_visible('#dWhen')
     assert not errs, errs
     br.close()
 srv.shutdown(); print("read ok")

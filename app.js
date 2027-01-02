@@ -211,6 +211,7 @@ function plan(b){
 
 /* ---------- 画面の状態 ---------- */
 let tab = 'home', bookId = null, openQ = null, anaOpen = false, filter = null;
+let dOpen = false;   // 問題の画面の「詳細」を開いているか
 let qRead = null;    // 問題の画面が「読む」か。null = まだ決めていない（最後にはかったほうに合わせる）
 
 // iPhone アプリ（study-log-ios）の中で開いているときだけ、計測の様子を知らせる。ロック画面に時間を出すため。Safari やホーム画面の版では何もしない
@@ -462,6 +463,8 @@ function renderDetail(){
   const pastQ = (it, tot) => { const tl = it.tl || [], ml = it.ml || [], off = tl.length - ml.length; if(!tl.length) return '';
     return tl.map((x, i) => `${i + 1}回目 ${ml[i - off] ? `<b class="${ml[i - off]}">${MARK[ml[i - off]]}</b> ` : ''}${fmt(x)}`).slice(-4).join('・') + (it.m && !it.mc ? ` ・ 今回 <b class="${it.m}">${MARK[it.m]}</b>` : '') + ` ／ 合計 <b data-live="qtot">${fmt(tot)}</b><br>`; };
   const rl = it.rl || [], tl = it.tl || [], pastOf = (l, live, tot) => l.length ? l.map((x, i) => `${i + 1}回目 ${fmt(x)}`).slice(-4).join('・') + ` ／ 合計 <b data-live="${live}">${fmt(tot)}</b><br>` : '';
+  // 回ごとの時間・印、始めた日時などは「詳細」を押したときだけ出す（2027-01-02 本人の希望）
+  $('#dWhen').hidden = !dOpen; $('#dMore').textContent = dOpen ? '詳細をとじる ⌃' : '詳細 ›'; $('#dMore').setAttribute('aria-expanded', dOpen);
   $('#dWhen').innerHTML = qRead ? pastOf(rl, 'rtot', elapsedR(b, ri, openQ)) + (it.ra ? '最後に読んだ日時 ' + dt(it.ra) : 'まだ読んでいません') : (it.rt ? '読み ' + fmt(it.rt) + (rl.length ? `（${rl.length + (it.rt > rDone(it) ? 1 : 0)} 回）` : '') + '<br>' : '') + pastQ(it, elapsedQ(b, ri, openQ)) + (it.s ? '開始 ' + dt(it.s) : 'まだ始めていません') + (it.at && it.m ? '<br>' + MARK[it.m] + 'を付けた日時 ' + dt(it.at) : '');
   const k = (b.parts || {})[baseOf(openQ)] || 1;
   $('#dSplit').textContent = k > 1 ? `小問の数を変える（今 ${k} 個）` : '(1)(2)… の小問に分ける';
@@ -1084,6 +1087,7 @@ const ACT = {
       startQ(b, b.cur, openQ, qRead); }
     save(); renderAll(); },
   stopAll(){ swStop(); save(); renderAll(); },
+  dMore(){ dOpen = !dOpen; renderAll(); },
   mark(d){ const b = B(bookId), it = item(b, b.cur, openQ);
     const prev = (it.ml || []).filter(Boolean).at(-1);      // 前の回の印
     if(!it.mc && it.m === d.m){ if(prev){ it.m = prev; it.mc = 1; } else { it.m = null; delete it.at; } }      // 今回の印を消したら、前の回の印に戻る

@@ -138,7 +138,7 @@ h2{font-size:15px; margin:22px 4px 8px; color:var(--sub); font-weight:600}
 .dsub{text-align:center; color:var(--sub); font-size:13px; margin-top:18px}
 .dtitle{font-size:34px; font-weight:800; text-align:center; margin-top:2px}
 .dsum{text-align:center; font-size:15px; color:var(--sub); margin-top:4px} .dsum b{color:var(--fg); font-size:20px; font-variant-numeric:tabular-nums; margin-left:4px}
-.dwhen{text-align:center; color:var(--sub); font-size:13px; margin-top:6px; line-height:1.6}
+.dwhen{text-align:center; color:var(--sub); font-size:13px; margin-top:2px; line-height:1.6} .dmore{display:block; margin:4px auto 0; border:none; background:none; color:var(--sub); font-size:13px; padding:4px 10px}
 .dsplit{display:block; margin:10px auto 0; font-size:13px; padding:6px 12px}
 .watch{font-size:72px; font-weight:300; text-align:center; font-variant-numeric:tabular-nums; margin:20px 0 4px}
 .watch.on{color:var(--run)}
@@ -340,7 +340,8 @@ h2.fold{display:flex; align-items:center; justify-content:space-between; cursor:
   <div class="dtitle" id="dTitle"></div>
   <div class="cseg" id="dMode"><button data-act="qMode" data-k="solve">解く</button><button data-act="qMode" data-k="read">読む</button></div>
   <div class="dsum" id="dSum" hidden></div>
-  <div class="dwhen" id="dWhen"></div>
+  <button class="dmore" data-act="dMore" id="dMore" aria-expanded="false">詳細 ›</button>
+  <div class="dwhen" id="dWhen" hidden></div>
   <div class="parts" id="dParts"></div>
   <button class="btn dsplit" data-act="split" id="dSplit"></button>
   <div class="watchrow"><div class="watch" id="watch" data-act="editTime">0:00</div><button class="stopall" data-act="stopAll" id="stopAll" aria-label="問題と教材の時計を両方止める"><i></i>両方</button></div>
@@ -399,6 +400,6 @@ h2.fold{display:flex; align-items:center; justify-content:space-between; cursor:
 <div class="toast" id="toast"></div>
 <input type="file" id="bkFile" accept=".json,application/json" style="display:none">
 
-<script src="app.js?v=20270102101259" id="appjs"></script>
+<script src="app.js?v=20270102101608" id="appjs"></script>
 </body>
 </html>
