@@ -84,6 +84,13 @@ with sync_playwright() as pw:
     ev(f"()=>{{ {I}.q4.t=2097000; delete {I}.q4.tl; save(); renderAll(); ACT.editTime(); }}")
     for k, v in (("tM", "14"), ("tS", "0"), ("tpM", "20"), ("tpS", "57")): p.select_option('#' + k, v)
     p.click('[data-act="timeOk"]'); assert ev(f"{I}.q4.t===2097000 && {I}.q4.tl[0]===1257000") and p.inner_text('#watch') == "14:00" and "合計 34:57" in p.inner_text('#dWhen')
+    # 印も解いた回ごとに残す: 1回目 × → 記録 → 2回目 ○。数えるのはいちばん新しい印。今回の印を消すと前の回の印に戻る
+    ev("()=>{ db.sw=null; db.running=null; delete B('b').rounds[0].items.q3; save(); tab='books'; ACT.openBook({id:'b'}); ACT.openQ({q:'q3'}); ACT.qMode({k:'solve'}); }")
+    p.click('#startQ'); back(); p.click('.dm.x'); ev("ACT.openSw()"); p.click('#swDone'); p.click('#swDone')
+    assert ev(f"JSON.stringify([{I}.q3.ml, {I}.q3.m, {I}.q3.mc])") == '[["x"],"x",1]', ev(f"JSON.stringify({I}.q3)")
+    ev("()=>{ ACT.openBook({id:'b'}); ACT.openQ({q:'q3'}); }"); assert "1回目 × 1:0" in p.inner_text('#dWhen') and p.locator('.dm.on').count() == 0, p.inner_text('#dWhen')
+    p.click('.dm.o'); assert ev(f"{I}.q3.m==='o' && !{I}.q3.mc") and "今回 ○" in p.inner_text('#dWhen') and p.locator('.dm.o.on').count() == 1 and ev("probs(B('b'),B('b').rounds[0]).find(x=>x.base==='q3')?.m ?? 'o'") == 'o'
+    p.click('.dm.o'); assert ev(f"{I}.q3.m==='x' && {I}.q3.mc===1") and "今回" not in p.inner_text('#dWhen') and p.locator('.dm.on').count() == 0
     assert not errs, errs
     br.close()
 srv.shutdown(); print("read ok")

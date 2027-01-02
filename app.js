@@ -114,7 +114,10 @@ const doneOf = (it, rd) => (it && it[KEYS(rd)[1]] || []).reduce((a, x) => a + x,
 const itemAt = (b, ri, q) => b.rounds[ri] && b.rounds[ri].items[q];
 function elapsedRNow(b, ri, q){ return elapsedR(b, ri, q) - doneOf(itemAt(b, ri, q), true); }
 function elapsedQNow(b, ri, q){ return elapsedQ(b, ri, q) - doneOf(itemAt(b, ri, q), false); }
-function closeChunks(){ db.books.forEach(b => b.rounds.forEach(r => Object.values(r.items).forEach(it => [true, false].forEach(rd => { const [k, lk] = KEYS(rd), n = (it[k] || 0) - doneOf(it, rd); if(n >= 1000) (it[lk] = it[lk] || []).push(n); })))); }
+// 解いた回を閉じるときは、その回の印も ml に残す（2027-01-02 本人の希望）。mc = 今の m は前の回の印（今回はまだ付けていない）
+function closeChunks(){ db.books.forEach(b => b.rounds.forEach(r => Object.values(r.items).forEach(it => [true, false].forEach(rd => { const [k, lk] = KEYS(rd), n = (it[k] || 0) - doneOf(it, rd); if(n < 1000) return;
+  (it[lk] = it[lk] || []).push(n);
+  if(!rd){ const ml = it.ml || []; while(ml.length < it.tl.length - 1) ml.unshift(null); ml.push(it.mc ? null : it.m || null); it.ml = ml; if(it.m) it.mc = 1; } })))); }
 const elapsedOf = (b, r) => (r.read ? elapsedRNow : elapsedQNow)(b, r.round, r.q), labOf = (b, r) => lab(r.read ? baseOf(r.q) : r.q, b);
 // 次にやる問題: 計測中の問題か、この教材で最後にやった問題から後ろで、まだ ○×△ のない最初の問題（最後の問題がまだなら、それ自身）。後ろになければ先頭から探す。全部済みなら null
 function nextUp(w = swOpen ? swCur() : db.sw){
@@ -455,9 +458,11 @@ function renderDetail(){
   const base = baseOf(openQ), subsAll = unitIds(b).filter(q => baseOf(q) === base), ds = $('#dSum');
   if(subsAll.length > 1 && !qRead){ ds.innerHTML = `(${subsAll.length}) までの合計 <b data-live="qsum" data-base="${esc(base)}">${fmt(subsAll.reduce((a, q) => a + elapsedQ(b, ri, q), 0))}</b>`; ds.hidden = false; }
   else { ds.innerHTML = ''; ds.hidden = true; }
-  // 前の回の分と合計（大きい時計は今回の分だけ）
+  // 前の回の分と合計（大きい時計は今回の分だけ）。解く回は印も並べる（1回目 × 13:28・今回 ○）
+  const pastQ = (it, tot) => { const tl = it.tl || [], ml = it.ml || [], off = tl.length - ml.length; if(!tl.length) return '';
+    return tl.map((x, i) => `${i + 1}回目 ${ml[i - off] ? `<b class="${ml[i - off]}">${MARK[ml[i - off]]}</b> ` : ''}${fmt(x)}`).slice(-4).join('・') + (it.m && !it.mc ? ` ・ 今回 <b class="${it.m}">${MARK[it.m]}</b>` : '') + ` ／ 合計 <b data-live="qtot">${fmt(tot)}</b><br>`; };
   const rl = it.rl || [], tl = it.tl || [], pastOf = (l, live, tot) => l.length ? l.map((x, i) => `${i + 1}回目 ${fmt(x)}`).slice(-4).join('・') + ` ／ 合計 <b data-live="${live}">${fmt(tot)}</b><br>` : '';
-  $('#dWhen').innerHTML = qRead ? pastOf(rl, 'rtot', elapsedR(b, ri, openQ)) + (it.ra ? '最後に読んだ日時 ' + dt(it.ra) : 'まだ読んでいません') : (it.rt ? '読み ' + fmt(it.rt) + (rl.length ? `（${rl.length + (it.rt > rDone(it) ? 1 : 0)} 回）` : '') + '<br>' : '') + pastOf(tl, 'qtot', elapsedQ(b, ri, openQ)) + (it.s ? '開始 ' + dt(it.s) : 'まだ始めていません') + (it.at && it.m ? '<br>' + MARK[it.m] + 'を付けた日時 ' + dt(it.at) : '');
+  $('#dWhen').innerHTML = qRead ? pastOf(rl, 'rtot', elapsedR(b, ri, openQ)) + (it.ra ? '最後に読んだ日時 ' + dt(it.ra) : 'まだ読んでいません') : (it.rt ? '読み ' + fmt(it.rt) + (rl.length ? `（${rl.length + (it.rt > rDone(it) ? 1 : 0)} 回）` : '') + '<br>' : '') + pastQ(it, elapsedQ(b, ri, openQ)) + (it.s ? '開始 ' + dt(it.s) : 'まだ始めていません') + (it.at && it.m ? '<br>' + MARK[it.m] + 'を付けた日時 ' + dt(it.at) : '');
   const k = (b.parts || {})[baseOf(openQ)] || 1;
   $('#dSplit').textContent = k > 1 ? `小問の数を変える（今 ${k} 個）` : '(1)(2)… の小問に分ける';
   // 小問の切り替え
@@ -467,7 +472,7 @@ function renderDetail(){
   const w = $('#watch'); w.dataset.live = 'watch'; setWatch(w, fmt(ms)); w.classList.toggle('on', on);
   const st = $('#startQ'); st.textContent = on ? 'ストップ' : (ms ? '再開' : 'スタート'); st.classList.toggle('on', on);
   $('#stopAll').disabled = !(db.running || (db.sw && db.sw.run));      // 問題と、上の教材の時計をまとめて止める
-  document.querySelectorAll('.dm').forEach(x => x.classList.toggle('on', it.m === x.dataset.m));
+  document.querySelectorAll('.dm').forEach(x => x.classList.toggle('on', !it.mc && it.m === x.dataset.m));      // 前の回の印は、ボタンには出さない（上の「1回目 ×」に出る）
   const ids = qRead ? readIds(b) : unitIds(b), i = ids.indexOf(openQ);
   $('#prevQ').disabled = i <= 0; $('#nextQ').disabled = i === ids.length - 1;
 }
@@ -1080,8 +1085,9 @@ const ACT = {
     save(); renderAll(); },
   stopAll(){ swStop(); save(); renderAll(); },
   mark(d){ const b = B(bookId), it = item(b, b.cur, openQ);
-    it.m = it.m === d.m ? null : d.m;
-    if(it.m) it.at = Date.now(); else delete it.at;
+    const prev = (it.ml || []).filter(Boolean).at(-1);      // 前の回の印
+    if(!it.mc && it.m === d.m){ if(prev){ it.m = prev; it.mc = 1; } else { it.m = null; delete it.at; } }      // 今回の印を消したら、前の回の印に戻る
+    else { it.m = d.m; delete it.mc; it.at = Date.now(); }
     if(it.m && isRunQ(b, b.cur, openQ)) stopQ();     // 印を付けたら計測は止める
     save(); renderAll(); },
   resetQ(){ const b = B(bookId), it = item(b, b.cur, openQ);
